@@ -155,7 +155,7 @@ async function fetchToday(lat: number, lon: number): Promise<TomorrowForecast | 
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
       `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,` +
-      `precipitation,wind_speed_10m,wind_gusts_10m,uv_index,weather_code` +
+      `precipitation,wind_speed_10m,wind_gusts_10m,uv_index,weather_code,cloud_cover` +
       `&wind_speed_unit=ms&timezone=auto&forecast_days=1`;
     const ctrl = AbortSignal.timeout(8000);
     const res = await fetch(url, { signal: ctrl });
@@ -179,6 +179,7 @@ async function fetchToday(lat: number, lon: number): Promise<TomorrowForecast | 
         windGusts: h.wind_gusts_10m?.[i] ?? null,
         uvIndex: h.uv_index?.[i] ?? null,
         weatherCode: h.weather_code?.[i] ?? null,
+        cloudCover: h.cloud_cover?.[i] ?? null,
       });
     });
     return hours.length ? { date, hours } : null;
@@ -219,6 +220,15 @@ function uvWord(uv: number): string {
   return "extreme UV";
 }
 
+/** Verbal sky description from mean cloud cover (%). */
+function cloudWord(pct: number): string {
+  if (pct < 10) return "clear skies";
+  if (pct < 30) return "mostly clear skies";
+  if (pct < 60) return "partly cloudy skies";
+  if (pct < 85) return "mostly cloudy skies";
+  return "overcast skies";
+}
+
 function rainPhrase(prob: number, maxRate: number): string {
   if (prob < 20 || maxRate < 0.1) return "no rain expected";
   const chance = prob < 40 ? "a low" : prob < 70 ? "a medium" : "a high";
@@ -246,12 +256,30 @@ function buildRecap(fc: TomorrowForecast, acts: Activity[], fromHour: number): {
     feel = `${aOrAn(feelWord(morning))} ${feelWord(morning)} day`;
   }
 
+  // Cloud cover, split morning/afternoon like the temperature phrase.
+  const cloudIn = (lo: number, hi: number) =>
+    avg(fc.hours.filter((h) => hourOf(h.time) >= lo && hourOf(h.time) < hi)
+      .map((h) => h.cloudCover ?? null).filter(num));
+  const cloudMorning = fromHour < 11 ? cloudIn(Math.max(6, fromHour), 12) : null;
+  const cloudAfternoon = cloudIn(Math.max(12, fromHour), 18);
+  let cloud = "";
+  if (cloudMorning != null && cloudAfternoon != null) {
+    const m = cloudWord(cloudMorning), a = cloudWord(cloudAfternoon);
+    cloud = m === a
+      ? `${m} all day`
+      : `${m} in the morning turning ${a.replace(/ skies$/, "")} by afternoon`;
+  } else if (cloudAfternoon != null) {
+    cloud = `${cloudWord(cloudAfternoon)} this afternoon`;
+  } else if (cloudMorning != null) {
+    cloud = `${cloudWord(cloudMorning)} today`;
+  }
+
   const wind = maxOf(fc.hours.map((h) => h.windSpeed).filter(num));
   const uv = maxOf(fc.hours.map((h) => h.uvIndex).filter(num));
   const prob = maxOf(fc.hours.map((h) => h.precipProbability).filter(num)) ?? 0;
   const rate = maxOf(fc.hours.map((h) => h.precipMm).filter(num)) ?? 0;
 
-  const bits = [feel, wind != null ? beaufort(wind) : "", uv != null ? uvWord(uv) : "", rainPhrase(prob, rate)]
+  const bits = [feel, cloud, wind != null ? beaufort(wind) : "", uv != null ? uvWord(uv) : "", rainPhrase(prob, rate)]
     .filter(Boolean);
   let body = bits.length
     ? bits.slice(0, -1).join(", ") + (bits.length > 1 ? ", and " : "") + bits[bits.length - 1] + "."

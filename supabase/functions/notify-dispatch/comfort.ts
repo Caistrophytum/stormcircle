@@ -47,6 +47,8 @@ export interface HourlyPoint {
   uvIndex: number | null;
   /** WMO weather code */
   weatherCode: number | null;
+  /** 0..100 % total cloud cover */
+  cloudCover?: number | null;
 }
 
 export interface AQPoint {
