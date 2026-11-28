@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Prune obsolete boundary code and caches without changing saved-point matching or breaking older published clients.
+- [x] Prune obsolete boundary code, fixtures and dependency; clear unused outline rows and redundant browser coordinates; preserve older-client compatibility. Verified signed-in weather/warnings and all 31 tests.
 
 - [x] Save GPS and city-centre coordinates together, use saved points for warnings, and retain city coordinates for weather; verified manual/GPS/clear saves and live warning display in a signed-in test account.
 
