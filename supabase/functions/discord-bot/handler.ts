@@ -85,6 +85,9 @@ export async function handleDiscordRequest(
   deps: HandlerDependencies = {},
 ): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "GET") {
+    return json({ status: "online", service: "StormCircle Discord bot" });
+  }
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const publicKey = deps.publicKey ?? Deno.env.get("DISCORD_PUBLIC_KEY") ?? "";

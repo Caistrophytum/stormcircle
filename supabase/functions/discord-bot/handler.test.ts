@@ -36,6 +36,12 @@ function slashBody(token = "token-1", userId = "user-1") {
   };
 }
 
+Deno.test("browser health check reports that the endpoint is online", async () => {
+  const response = await handleDiscordRequest(new Request("https://example.test/functions/v1/discord-bot"));
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { status: "online", service: "StormCircle Discord bot" });
+});
+
 Deno.test("signed PING receives type 1", async () => {
   const response = await handleDiscordRequest(
     signedRequest({ id: "ping", token: "token", type: 1 }),
