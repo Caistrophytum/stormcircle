@@ -12,7 +12,7 @@ import {
   getWarningColor,
   getExpiresLabel,
 } from "@/hooks/useWarningPolygons";
-import { hometownCoverage } from "@/lib/cityCoverage";
+import { pointInGeom } from "../../supabase/functions/_shared/geo";
 
 function severityRank(p: WarningPolygon): number {
   const ev = p.event ?? "";
@@ -53,11 +53,10 @@ export default function CurrentLocationHazards({
   style,
   className,
 }: Props) {
-  const boundary = null;
   const hits = useMemo(() => {
     if (!coords) return [];
     const matched = polygons.filter(
-      (p) => hometownCoverage(boundary, p.geometry, coords) !== "none",
+      (p) => pointInGeom(coords.lon, coords.lat, p.geometry),
     );
     // Dedupe by event: NWS frequently re-issues the same product (e.g. Air
     // Quality Alert) every few hours with a new alert_id but identical event
@@ -79,7 +78,7 @@ export default function CurrentLocationHazards({
       const eb = new Date(b.expires).getTime() || Infinity;
       return ea - eb;
     });
-  }, [polygons, coords, boundary]);
+  }, [polygons, coords]);
 
   if (!coords || hits.length === 0) return null;
 
@@ -139,9 +138,6 @@ export default function CurrentLocationHazards({
             >
               {p.event}
             </div>
-            {hometownCoverage(boundary, p.geometry, coords) === "partial" && (
-              <span className="font-mono text-[10px] text-muted-foreground">Partial Cover</span>
-            )}
             <div
               style={{
                 color,

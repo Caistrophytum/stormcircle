@@ -10,7 +10,6 @@
 // and pushed to the user's registered browsers via Web Push.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pointInGeom, type Geom } from "../_shared/geo.ts";
-import { partialWarningBody } from "../_shared/cityCoverage.ts";
 import { weatherPoint, warningPoint } from "../_shared/savedLocation.ts";
 import { geocodeHometown } from "../_shared/hometownGeocode.ts";
 import { fetchSounding, wrsFromSounding } from "../_shared/wrs-server.ts";
@@ -430,7 +429,6 @@ Deno.serve(async (req) => {
       severity: string | null;
       headline: string | null;
       area_desc: string | null;
-      partial: boolean;
     }
     const coveringByUser = new Map<string, CoveringAlert[]>();
     if (warningPoints.size && doAlerts) {
@@ -472,7 +470,6 @@ Deno.serve(async (req) => {
                 severity: a.severity,
                 headline: a.headline,
                 area_desc: a.area_desc,
-                partial: false,
               });
               coveringByUser.set(uid, list);
             }
@@ -506,21 +503,21 @@ Deno.serve(async (req) => {
           if (pref.alerts_new) {
             pending.push({
               title: `${a.event ?? "Weather alert"} - ${cityLabel}`,
-              body: a.partial ? partialWarningBody(a.event ?? "Weather warning", cityLabel) : a.headline || a.area_desc || `${a.event} in effect for your area.`,
+              body: a.headline || a.area_desc || `${a.event} in effect for your area.`,
               category: "alert_new",
               severity: sev,
               dedupe: `alert:new:${a.alert_id}`,
-              payload: { alertId: a.alert_id, event: a.event, severity: sev, partial: a.partial, url: `/warnings/${encodeURIComponent(a.alert_id)}${a.partial ? "?partial=1" : ""}` },
+              payload: { alertId: a.alert_id, event: a.event, severity: sev, partial: false, url: `/warnings/${encodeURIComponent(a.alert_id)}` },
             });
           }
         } else if (pref.alerts_upgrade && (SEV_RANK[sev] ?? 0) > (SEV_RANK[prevSev] ?? 0)) {
           pending.push({
             title: `${a.event ?? "Alert"} upgraded to ${sev}`,
-            body: a.partial ? `${a.event} severity increased in your area, and covers ${cityLabel} partially. Click for more information.` : a.headline || `${a.event} severity increased in ${cityLabel}.`,
+            body: a.headline || `${a.event} severity increased in ${cityLabel}.`,
             category: "alert_upgrade",
             severity: sev,
             dedupe: `alert:upg:${a.alert_id}:${sev}`,
-            payload: { alertId: a.alert_id, event: a.event, severity: sev, partial: a.partial, url: `/warnings/${encodeURIComponent(a.alert_id)}${a.partial ? "?partial=1" : ""}` },
+            payload: { alertId: a.alert_id, event: a.event, severity: sev, partial: false, url: `/warnings/${encodeURIComponent(a.alert_id)}` },
           });
         }
       }

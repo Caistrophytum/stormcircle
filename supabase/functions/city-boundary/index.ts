@@ -1,7 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { resolveCityBoundary } from "../_shared/cityBoundary.ts";
-import { geocodeHometown } from "../_shared/hometownGeocode.ts";
 import { rateLimit, clientIp } from "../_shared/rate-limit.ts";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -18,12 +16,8 @@ Deno.serve(async req => {
     const { data, error } = await client.auth.getUser(token);
     if (error || !data.user) return json({ error: "Unauthorized" }, 401);
     if (!rateLimit(`city:user:${data.user.id}`, 10, 60_000).allowed) return json({ error: "Too many requests" }, 429);
-    const { data: profile, error: profileError } = await client.from("profiles").select("location").eq("id", data.user.id).maybeSingle();
-    if (profileError) throw profileError;
-    const label = profile?.location;
-    if (!label || label.length > 256) return json({ geometry: null });
-    const point = await geocodeHometown(label);
-    return json({ geometry: point ? await resolveCityBoundary(client, label, point) : null });
+    // Compatibility for older published clients: point fallback, no outline lookups or cache writes.
+    return json({ geometry: null });
   } catch (error) {
     console.error("[city-boundary] lookup failed", error instanceof Error ? error.message : "Unknown error");
     return json({ error: "City boundary lookup unavailable" }, 503);

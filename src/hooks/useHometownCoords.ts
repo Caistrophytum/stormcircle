@@ -30,6 +30,15 @@ function readCache(): Record<string, HomeCoords> {
   }
 }
 
+/** Retain only the current legacy hometown; saved profiles need no browser coordinate cache. */
+export function pruneHometownCache(legacyLabel: string | null): void {
+  try {
+    const value = legacyLabel ? readCache()[legacyLabel] : null;
+    if (legacyLabel && value) localStorage.setItem(CACHE_KEY, JSON.stringify({ [legacyLabel]: value }));
+    else localStorage.removeItem(CACHE_KEY);
+  } catch { /* storage may be unavailable */ }
+}
+
 export function useHometownCoords(): HomeCoords | null {
   const { profile } = useAuth();
   const label = profile?.location ?? null;
@@ -40,6 +49,7 @@ export function useHometownCoords(): HomeCoords | null {
   );
 
   useEffect(() => {
+    pruneHometownCache(saved ? null : label);
     if (saved) {
       setCoords(null);
       return;
@@ -65,7 +75,7 @@ export function useHometownCoords(): HomeCoords | null {
       };
       setCoords(value);
       try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify({ ...readCache(), [label]: value }));
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ [label]: value }));
       } catch {
         /* quota - ignore */
       }

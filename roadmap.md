@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Prune obsolete boundary code and caches without changing saved-point matching or breaking older published clients.
+
 - [x] Save GPS and city-centre coordinates together, use saved points for warnings, and retain city coordinates for weather; verified manual/GPS/clear saves and live warning display in a signed-in test account.
 
 - [x] Include partial hometown warning coverage in on-screen warnings and push notifications; verified mobile, desktop, and an automatically delivered Haifa notification.

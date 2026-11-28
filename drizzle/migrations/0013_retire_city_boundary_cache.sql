@@ -1,0 +1,1 @@
+COMMENT ON TABLE public.city_boundary_cache IS 'DEPRECATED: saved warning coordinates replace municipal outline matching; retained as an empty compatibility table.';

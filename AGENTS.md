@@ -14,5 +14,6 @@
 - Saved location writes atomically persist city weather coordinates and a separate warning point (GPS for Locate Me, city centre for manual selection); shared savedLocation helpers keep frontend and dispatch aligned without repeated geocoding.
 - notify-dispatch finds alert candidates via trigger-maintained bbox columns on `active_alerts` containing each distinct saved warning point, then runs exact polygon tests; never group different GPS points by city or page full geometry.
 - Weather, WRS and recaps use saved city-centre coordinates; warning UI, exercise restrictions and warning notifications use the separate saved warning point, with geocoded centre fallback for legacy accounts, so GPS does not change city weather.
-- Verified boundary bootstrap data may cover an upstream-blocked city; never substitute a radius or bounding box for a missing municipal outline, and retain point matching when an outline cannot be resolved.
+- Keep the retired city-boundary endpoint as an authenticated null-geometry compatibility response for older published clients; it must never geocode, read or repopulate the deprecated outline cache.
+- Browser hometown coordinate caching retains only the current legacy city; remove it when profile city coordinates exist, preserving other weather, map and authentication caches.
 - Live WRS and the 24h forecast slider share the pure parser in `src/lib/soundingParse.ts`; the forecast fetch is lazy (first slider touch) so live and simulated scores never drift and no extra polling runs.

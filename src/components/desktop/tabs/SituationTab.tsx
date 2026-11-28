@@ -11,7 +11,7 @@ import { useUnitSystem, displayLengthKm } from "@/hooks/useUnitSystem";
 import { useHomeCityRisk, type SPCRiskLevel } from "@/hooks/useHomeCityRisk";
 import { useHomeCityFireRisk, type FireRiskLevel } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
-import { hometownCoverage } from "@/lib/cityCoverage";
+import { pointInGeom } from "../../../../supabase/functions/_shared/geo";
 import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useWRSMetrics } from "@/hooks/useWRSMetrics";
 import CurrentLocationHazards from "@/components/CurrentLocationHazards";
@@ -86,7 +86,6 @@ export default function SituationTab() {
   const fireRisk = useHomeCityFireRisk(location);
   const { polygons } = useWarningPolygons();
   const hometown = useWarningCoords();
-  const boundary = null;
   const { threatLevel } = useWRSMetrics();
   const unitSystem = useUnitSystem();
   const [comfortOpen, setComfortOpen] = useState(false);
@@ -94,9 +93,9 @@ export default function SituationTab() {
   const hazards = useMemo(() => {
     if (!hometown) return [];
     return polygons.filter(
-      (p) => hometownCoverage(boundary, p.geometry, hometown) !== "none",
+      (p) => pointInGeom(hometown.lon, hometown.lat, p.geometry),
     );
-  }, [polygons, hometown, boundary]);
+  }, [polygons, hometown]);
   const showHazards = hazards.length > 0;
 
   // Nearest convective warning (Tornado / Severe Thunderstorm / Flash Flood).
