@@ -23,7 +23,7 @@ it("uses saved city coordinates for weather and saved GPS for warnings without a
 it("falls back to the saved centre when GPS is missing and clears warnings when hometown is removed", () => {
   state.profile.lat = null; state.profile.lon = null;
   const { result, rerender } = renderHook(() => useWarningCoords());
-  expect(result.current).toEqual({ lat: 32.81303, lon: 34.99928 });
+  expect(result.current).toEqual({ lat: 32.81303, lon: 34.99928, countryCode: "IL" });
   state.profile.location = null;
   rerender();
   expect(result.current).toBeNull();
