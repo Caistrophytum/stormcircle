@@ -20,6 +20,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useMobile } from "@/hooks/useMobile";
 import { useHomeCityRisk } from "@/hooks/useHomeCityRisk";
 import { useHometownCoords } from "@/hooks/useHometownCoords";
+import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useHomeCityFireRisk } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
 import { pointInPolygon } from "@/lib/pointInPolygon";
@@ -298,6 +299,7 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
   const location = profile?.location ?? null;
   const home = useHomeCityRisk(location);
   const hometown = useHometownCoords();
+  const warningCoords = useWarningCoords();
   const fire = useHomeCityFireRisk(location);
   const polygons = useWarningPolygons();
   const data = useExerciseComfortData(hometown);
@@ -307,8 +309,8 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
   // polygon covers the home point. Works for any feed in `active_alerts` -
   // NWS products and MeteoAlarm awareness-level warnings alike.
   const activeWarnings = useMemo(() => {
-    if (!home.coords) return [] as { event: string; severity?: string | null }[];
-    const { lat, lon } = home.coords;
+    if (!warningCoords) return [] as { event: string; severity?: string | null }[];
+    const { lat, lon } = warningCoords;
     const RANK: Record<string, number> = { minor: 1, moderate: 2, severe: 3, extreme: 4 };
     const map = new Map<string, { event: string; severity?: string | null }>();
     for (const p of polygons.polygons) {
@@ -321,7 +323,7 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
       }
     }
     return Array.from(map.values());
-  }, [polygons.polygons, home.coords]);
+  }, [polygons.polygons, warningCoords]);
 
   // What each active warning concretely does to the score (shown in header).
   const restrictions = useMemo(() => describeWarningRestrictions(activeWarnings), [activeWarnings]);

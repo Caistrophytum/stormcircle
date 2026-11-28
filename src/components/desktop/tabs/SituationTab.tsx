@@ -12,8 +12,7 @@ import { useHomeCityRisk, type SPCRiskLevel } from "@/hooks/useHomeCityRisk";
 import { useHomeCityFireRisk, type FireRiskLevel } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
 import { hometownCoverage } from "@/lib/cityCoverage";
-import { useHometownBoundary } from "@/hooks/useHometownBoundary";
-import { useHometownCoords } from "@/hooks/useHometownCoords";
+import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useWRSMetrics } from "@/hooks/useWRSMetrics";
 import CurrentLocationHazards from "@/components/CurrentLocationHazards";
 
@@ -86,8 +85,8 @@ export default function SituationTab() {
   const homeRisk = useHomeCityRisk(location);
   const fireRisk = useHomeCityFireRisk(location);
   const { polygons } = useWarningPolygons();
-  const hometown = useHometownCoords();
-  const boundary = useHometownBoundary();
+  const hometown = useWarningCoords();
+  const boundary = null;
   const { threatLevel } = useWRSMetrics();
   const unitSystem = useUnitSystem();
   const [comfortOpen, setComfortOpen] = useState(false);
@@ -102,9 +101,9 @@ export default function SituationTab() {
 
   // Nearest convective warning (Tornado / Severe Thunderstorm / Flash Flood).
   const nearestConvective = useMemo(() => {
-    if (!homeRisk.coords) return null;
+    if (!hometown) return null;
     const CONV = /(Tornado|Thunderstorm|Flash Flood|Severe)/i;
-    const { lat, lon } = homeRisk.coords;
+    const { lat, lon } = hometown;
     let best: { event: string; km: number } | null = null;
     for (const p of polygons) {
       if (!p.geometry || !CONV.test(p.event)) continue;
@@ -120,7 +119,7 @@ export default function SituationTab() {
       if (best === null || min < best.km) best = { event: p.event, km: min };
     }
     return best;
-  }, [polygons, homeRisk.coords]);
+  }, [polygons, hometown]);
 
   // SPC + SPC Fire outlooks only cover the CONUS - hide the at-location risk
   // rectangles for international hometowns.

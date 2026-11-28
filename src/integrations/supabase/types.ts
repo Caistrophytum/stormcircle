@@ -560,31 +560,46 @@ export type Database = {
       profiles: {
         Row: {
           badge: string
+          city_lat: number | null
+          city_lon: number | null
           created_at: string | null
           email: string
           id: string
           last_active_at: string | null
+          lat: number | null
           location: string | null
+          location_country_code: string | null
+          lon: number | null
           meteorologist_applied: boolean
           username: string
         }
         Insert: {
           badge?: string
+          city_lat?: number | null
+          city_lon?: number | null
           created_at?: string | null
           email: string
           id: string
           last_active_at?: string | null
+          lat?: number | null
           location?: string | null
+          location_country_code?: string | null
+          lon?: number | null
           meteorologist_applied?: boolean
           username: string
         }
         Update: {
           badge?: string
+          city_lat?: number | null
+          city_lon?: number | null
           created_at?: string | null
           email?: string
           id?: string
           last_active_at?: string | null
+          lat?: number | null
           location?: string | null
+          location_country_code?: string | null
+          lon?: number | null
           meteorologist_applied?: boolean
           username?: string
         }

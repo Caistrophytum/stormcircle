@@ -10,9 +10,8 @@
 // and pushed to the user's registered browsers via Web Push.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pointInGeom, type Geom } from "../_shared/geo.ts";
-import clip from "npm:polygon-clipping@0.15.7";
-import { bounds, cityCoverage, partialWarningBody } from "../_shared/cityCoverage.ts";
-import { resolveCityBoundary } from "../_shared/cityBoundary.ts";
+import { partialWarningBody } from "../_shared/cityCoverage.ts";
+import { weatherPoint, warningPoint } from "../_shared/savedLocation.ts";
 import { geocodeHometown } from "../_shared/hometownGeocode.ts";
 import { fetchSounding, wrsFromSounding } from "../_shared/wrs-server.ts";
 import { sendPush, type VapidKeys } from "../_shared/webpush.ts";
@@ -361,7 +360,7 @@ Deno.serve(async (req) => {
 
     const userIds = prefs.map((p) => p.user_id);
     const [{ data: profiles }, { data: states }] = await Promise.all([
-      supabase.from("profiles").select("id, username, location, last_active_at").in("id", userIds),
+      supabase.from("profiles").select("id, username, location, lat, lon, city_lat, city_lon, location_country_code, last_active_at").in("id", userIds),
       supabase.from("notification_state").select("*").in("user_id", userIds),
     ]);
     // Chat: read only after the oldest subscriber cursor (max 60 min back).
@@ -395,8 +394,6 @@ Deno.serve(async (req) => {
     const now = Date.now();
 
     const geoCache = new Map<string, { lat: number; lon: number } | null>();
-    const boundaryCache = new Map<string, Geom | null>();
-    const boundaryStarted = Date.now();
     const wrsCache = new Map<string, number | null>();
     const forecastCache = new Map<string, TomorrowForecast | null>();
     let delivered = 0;
@@ -404,6 +401,7 @@ Deno.serve(async (req) => {
     // Resolve every subscriber's hometown point up front, so alert geometry
     // can be streamed once and matched against all of them.
     const points = new Map<string, { lat: number; lon: number }>();
+    const warningPoints = new Map<string, { lat: number; lon: number }>();
     for (const pref of prefs) {
       const prof = profileById.get(pref.user_id);
       // Users away for 7+ days get no notifications (they are signed out on
@@ -411,14 +409,15 @@ Deno.serve(async (req) => {
       if (prof?.last_active_at && now - new Date(prof.last_active_at).getTime() > INACTIVE_MS) continue;
       const location = prof?.location ?? null;
       if (!location) continue;
-      if (!geoCache.has(location)) geoCache.set(location, await geocode(location));
-      const pt = geoCache.get(location);
+      let pt = weatherPoint(prof);
+      if (!pt) {
+        if (!geoCache.has(location)) geoCache.set(location, await geocode(location));
+        pt = geoCache.get(location) ?? null;
+      }
+      const alertPt = warningPoint(prof, pt);
+      if (alertPt) warningPoints.set(pref.user_id, alertPt);
       if (pt) {
         points.set(pref.user_id, pt);
-        if (doAlerts && !boundaryCache.has(location) && Date.now() - boundaryStarted < 20_000) {
-          try { boundaryCache.set(location, await resolveCityBoundary(supabase, location, pt)); }
-          catch (e) { console.warn("[notify-dispatch] city outline unavailable", String(e)); boundaryCache.set(location, null); }
-        }
       }
     }
 
@@ -434,15 +433,14 @@ Deno.serve(async (req) => {
       partial: boolean;
     }
     const coveringByUser = new Map<string, CoveringAlert[]>();
-    if (points.size && doAlerts) {
+    if (warningPoints.size && doAlerts) {
       // PERF: ask the database only for alerts whose bounding box contains
       // each distinct subscriber point (bbox columns are kept by a trigger),
       // then run the exact polygon test on those few candidates.
-      const usersByPoint = new Map<string, { lat: number; lon: number; city: Geom | null; uids: string[] }>();
-      for (const [uid, pt] of points) {
-        const location = profileById.get(uid)?.location ?? "";
-        const k = location || `${pt.lat.toFixed(4)},${pt.lon.toFixed(4)}`;
-        const e = usersByPoint.get(k) ?? { lat: pt.lat, lon: pt.lon, city: boundaryCache.get(location) ?? null, uids: [] };
+      const usersByPoint = new Map<string, { lat: number; lon: number; uids: string[] }>();
+      for (const [uid, pt] of warningPoints) {
+        const k = `${pt.lat},${pt.lon}`;
+        const e = usersByPoint.get(k) ?? { lat: pt.lat, lon: pt.lon, uids: [] };
         e.uids.push(uid);
         usersByPoint.set(k, e);
       }
@@ -451,7 +449,7 @@ Deno.serve(async (req) => {
       const CONC = 4;
       for (let i = 0; i < entries.length; i += CONC) {
         await Promise.all(entries.slice(i, i + CONC).map(async (e) => {
-          const box = e.city ? bounds(e.city) : { minLon: e.lon, maxLon: e.lon, minLat: e.lat, maxLat: e.lat };
+          const box = { minLon: e.lon, maxLon: e.lon, minLat: e.lat, maxLat: e.lat };
           const { data: cands, error: cErr } = await supabase
             .from("active_alerts")
             .select("alert_id, event, severity, headline, area_desc, expires_at, geometry")
@@ -465,8 +463,7 @@ Deno.serve(async (req) => {
           }
           for (const a of cands ?? []) {
             if (a.expires_at && new Date(a.expires_at).getTime() <= now) continue;
-            const coverage = cityCoverage(e.city, a.geometry as unknown as Geom, e, clip);
-            if (coverage === "none") continue;
+            if (!pointInGeom(e.lon, e.lat, a.geometry as unknown as Geom)) continue;
             for (const uid of e.uids) {
               const list = coveringByUser.get(uid) ?? [];
               list.push({
@@ -475,7 +472,7 @@ Deno.serve(async (req) => {
                 severity: a.severity,
                 headline: a.headline,
                 area_desc: a.area_desc,
-                partial: coverage === "partial",
+                partial: false,
               });
               coveringByUser.set(uid, list);
             }
@@ -489,7 +486,8 @@ Deno.serve(async (req) => {
       const location = profile?.location ?? null;
       if (!location) return;
 
-      const pt = points.get(pref.user_id);
+      const alertPt = warningPoints.get(pref.user_id);
+      const pt = points.get(pref.user_id) ?? alertPt;
       if (!pt) return;
 
       const state = stateById.get(pref.user_id) ?? null;
@@ -564,7 +562,7 @@ Deno.serve(async (req) => {
       for (const f of spcFeats) {
         const label = String(f.properties?.label ?? f.properties?.LABEL ?? "").toUpperCase();
         if (!(label in SPC_RANK)) continue;
-        if (!pointInGeom(pt.lon, pt.lat, f.geometry)) continue;
+        if (!pointInGeom(alertPt?.lon ?? pt.lon, alertPt?.lat ?? pt.lat, f.geometry)) continue;
         if ((SPC_RANK[label] ?? -1) > (SPC_RANK[spcLevel] ?? -1)) spcLevel = label;
       }
       if (pref.spc_outlook && (SPC_RANK[spcLevel] ?? -1) >= 3) {
@@ -586,7 +584,7 @@ Deno.serve(async (req) => {
       for (const f of fireFeats) {
         const lvl = FIRE_DN[Number(f.properties?.dn)];
         if (!lvl) continue;
-        if (!pointInGeom(pt.lon, pt.lat, f.geometry)) continue;
+        if (!pointInGeom(alertPt?.lon ?? pt.lon, alertPt?.lat ?? pt.lat, f.geometry)) continue;
         if (FIRE_RANK[lvl] > FIRE_RANK[fireLevel]) fireLevel = lvl;
       }
       if (pref.fire_outlook && fireLevel !== "NONE" && fireLevel !== (state?.last_fire ?? "NONE")) {

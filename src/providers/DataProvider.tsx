@@ -797,7 +797,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         try {
           const { data, error } = await supabase
             .from("profiles")
-            .select("id,username,email,badge,meteorologist_applied,location,created_at")
+            .select("id,username,email,badge,meteorologist_applied,location,lat,lon,city_lat,city_lon,location_country_code,created_at")
             .eq("id", userId)
             .abortSignal(controller.signal)
             .maybeSingle();
@@ -923,7 +923,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       try {
         const { data, error } = await supabase
           .from("profiles")
-          .select("id,username,email,badge,meteorologist_applied,location,created_at")
+          .select("id,username,email,badge,meteorologist_applied,location,lat,lon,city_lat,city_lon,location_country_code,created_at")
           .eq("id", user.id)
           .abortSignal(controller.signal)
           .maybeSingle();

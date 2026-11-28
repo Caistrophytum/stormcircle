@@ -4,10 +4,13 @@
  * Open-Meteo geocoding via useCitySearch and persists to profiles.location.
  */
 import { useRef, useState } from "react";
-import { Loader2, MapPin, Save, X } from "lucide-react";
+import { Loader2, LocateFixed, MapPin, Save, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { useCitySearch } from "@/hooks/useCitySearch";
+import { useCitySearch, type GeocodedCity } from "@/hooks/useCitySearch";
+import { Button } from "@/components/ui/button";
+import { resolveDeviceCityDetailed } from "@/lib/deviceLocation";
+import { savedLocationValues } from "../../supabase/functions/_shared/savedLocation";
 
 interface Props {
   userId: string;
@@ -20,7 +23,7 @@ const inputClass =
 
 const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<GeocodedCity | null>(null);
   const [saving, setSaving] = useState(false);
   const touchStartY = useRef<number | null>(null);
   const { results, loading } = useCitySearch(query);
@@ -34,12 +37,12 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
     return admin1 ? `${name}, ${admin1}` : name;
   };
 
-  const handleSave = async (label: string) => {
+  const handleSave = async (city: GeocodedCity) => {
     setSaving(true);
     try {
       const { error } = await supabase
         .from("profiles")
-        .update({ location: label })
+        .update(savedLocationValues(formatCity(city.name, city.admin1, city.country_code), { lat: city.latitude, lon: city.longitude }, city.country_code))
         .eq("id", userId);
       if (error) {
         toast.error(`Could not save location: ${error.message}`);
@@ -60,7 +63,7 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
     try {
       const { error } = await supabase
         .from("profiles")
-        .update({ location: null })
+        .update({ location: null, lat: null, lon: null, city_lat: null, city_lon: null, location_country_code: null })
         .eq("id", userId);
       if (error) {
         toast.error(`Could not clear location: ${error.message}`);
@@ -74,6 +77,24 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
     }
   };
 
+  const handleLocate = async () => {
+    setSaving(true);
+    try {
+      const device = await resolveDeviceCityDetailed();
+      const { error } = await supabase.from("profiles").update(savedLocationValues(
+        device.label, { lat: device.cityLat, lon: device.cityLon }, device.countryCode, device,
+      )).eq("id", userId);
+      if (error) throw error;
+      toast.success(`Home city set to ${device.label}`);
+      onSaved();
+      window.location.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save your location.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-2">
       <div className={rowClass}>
@@ -82,7 +103,7 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
           <MapPin className="size-3.5 text-primary" />
           <span className="truncate">{currentLocation ?? "No home city set"}</span>
           {currentLocation && (
-            <button
+            <Button variant="ghost" size="icon"
               type="button"
               onClick={handleClear}
               disabled={saving}
@@ -90,7 +111,7 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
               aria-label="Clear home city"
             >
               <X className="size-3" />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -150,14 +171,14 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
                 const label = formatCity(r.name, r.admin1, r.country_code);
                 return (
                   <li key={r.id}>
-                    <button
+                    <Button variant="ghost"
                       type="button"
-                      onClick={() => setPending(label)}
+                      onClick={() => setPending(r)}
                       className="w-full text-left px-3 py-2 text-xs font-mono text-card-foreground hover:bg-primary/10 hover:text-primary transition-colors flex items-center gap-2"
                     >
                       <MapPin className="size-3 text-muted-foreground" />
                       {label}
-                    </button>
+                    </Button>
                   </li>
                 );
               })}
@@ -168,7 +189,7 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
         {/* Save / cancel inline */}
         {pending && (
           <div className="flex items-center gap-2 justify-self-end shrink-0">
-            <button
+            <Button
               type="button"
               onClick={() => handleSave(pending)}
               disabled={saving}
@@ -176,24 +197,27 @@ const LocationPicker = ({ userId, currentLocation, onSaved }: Props) => {
             >
               {saving ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
               Save
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary"
               type="button"
               onClick={() => setPending(null)}
               disabled={saving}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-secondary text-card-foreground font-mono text-[10px] font-bold uppercase tracking-wider rounded-sm hover:brightness-110 transition-all"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
       {pending && (
         <p className="text-[11px] font-mono text-muted-foreground">
-          Set <span className="text-card-foreground">{pending}</span> as your home city?
+          Set <span className="text-card-foreground">{formatCity(pending.name, pending.admin1, pending.country_code)}</span> as your home city?
         </p>
       )}
+      <Button type="button" variant="outline" size="sm" onClick={handleLocate} disabled={saving} aria-label="Set hometown to my current location" className="font-mono text-xs">
+        {saving ? <Loader2 className="size-3 animate-spin" /> : <LocateFixed className="size-3" />} Locate Me
+      </Button>
     </div>
   );
 };

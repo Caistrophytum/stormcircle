@@ -15,6 +15,11 @@ export interface Profile {
   badge: string;
   meteorologist_applied: boolean;
   location: string | null;
+  lat: number | null;
+  lon: number | null;
+  city_lat: number | null;
+  city_lon: number | null;
+  location_country_code: string | null;
   created_at: string | null;
 }
 

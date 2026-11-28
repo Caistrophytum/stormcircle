@@ -15,6 +15,7 @@ import { useHomeCityRisk, type SPCRiskLevel } from "@/hooks/useHomeCityRisk";
 import { useHomeCityFireRisk, type FireRiskLevel } from "@/hooks/useHomeCityFireRisk";
 import { useHometownWeather } from "@/hooks/useHometownWeather";
 import { useHometownCoords } from "@/hooks/useHometownCoords";
+import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useRadar } from "@/hooks/useRadar";
 import { useSoundingData } from "@/hooks/useSoundingData";
 import { useSoundingForecast } from "@/hooks/useSoundingForecast";
@@ -304,6 +305,7 @@ export default function MobileMain() {
   const homeRisk = useHomeCityRisk(profile?.location ?? null);
   const homeFireRisk = useHomeCityFireRisk(profile?.location ?? null);
   const hometown = useHometownCoords();
+  const warningCoords = useWarningCoords();
   const hometownWeather = useHometownWeather(hometown);
   const radar = useRadar();
   const { time: localTime, timezone: localTz } = useLocalClock(
@@ -372,7 +374,7 @@ export default function MobileMain() {
 
   // ── Hometown bar text ────────────────────────────────────────────
   const nearestDanger = useMemo(() => {
-    const coords = homeRisk.coords;
+    const coords = warningCoords;
     if (!coords || warningPolygons.polygons.length === 0) return null;
     let bestRank = -1;
     let bestDist = Infinity;
@@ -395,7 +397,7 @@ export default function MobileMain() {
     }
     if (bestRank < 0) return null;
     return { event: bestEvent, distanceKm: bestDist };
-  }, [warningPolygons.polygons, homeRisk.coords]);
+  }, [warningPolygons.polygons, warningCoords]);
 
   const hasLocation = !!profile?.location;
   // SPC + SPC Fire outlooks only cover the CONUS - hide the at-location risk
@@ -590,7 +592,7 @@ export default function MobileMain() {
       {/* 2b. Current-location hazards - transparent, outlined per polygon color. */}
       <CurrentLocationHazards
         polygons={warningPolygons.polygons}
-        coords={hometown}
+        coords={warningCoords}
         cityLabel={profile?.location ?? null}
       />
 

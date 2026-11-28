@@ -13,7 +13,6 @@ import {
   getExpiresLabel,
 } from "@/hooks/useWarningPolygons";
 import { hometownCoverage } from "@/lib/cityCoverage";
-import { useHometownBoundary } from "@/hooks/useHometownBoundary";
 
 function severityRank(p: WarningPolygon): number {
   const ev = p.event ?? "";
@@ -54,7 +53,7 @@ export default function CurrentLocationHazards({
   style,
   className,
 }: Props) {
-  const boundary = useHometownBoundary();
+  const boundary = null;
   const hits = useMemo(() => {
     if (!coords) return [];
     const matched = polygons.filter(

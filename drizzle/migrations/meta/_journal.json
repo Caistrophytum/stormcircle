@@ -85,6 +85,13 @@
       "when": 1795866510338,
       "tag": "0011_cache_hometown_boundaries",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795867715970,
+      "tag": "0012_save_hometown_coordinates",
+      "breakpoints": true
     }
   ]
 }

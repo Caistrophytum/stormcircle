@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { geocodeLabel } from "@/lib/openMeteo";
 import { useAuth } from "@/hooks/useAuth";
 import { useRefreshTick } from "@/hooks/useRefreshTick";
+import { weatherPoint } from "../../supabase/functions/_shared/savedLocation";
 
 const CACHE_KEY = "home-coords-v1";
 
@@ -32,12 +33,17 @@ function readCache(): Record<string, HomeCoords> {
 export function useHometownCoords(): HomeCoords | null {
   const { profile } = useAuth();
   const label = profile?.location ?? null;
+  const saved = weatherPoint(profile);
   const tick = useRefreshTick();
   const [coords, setCoords] = useState<HomeCoords | null>(() =>
     label ? (readCache()[label] ?? null) : null,
   );
 
   useEffect(() => {
+    if (saved) {
+      setCoords(null);
+      return;
+    }
     if (!label) {
       setCoords(null);
       return;
@@ -67,7 +73,7 @@ export function useHometownCoords(): HomeCoords | null {
     return () => {
       cancelled = true;
     };
-  }, [label, tick]);
+  }, [label, tick, saved?.lat, saved?.lon]);
 
-  return coords;
+  return label && saved ? { ...saved, countryCode: profile?.location_country_code ?? undefined } : coords;
 }
