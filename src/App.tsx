@@ -52,6 +52,7 @@ const AccountCenter = lazyWithRetry(() => import("./pages/AccountCenter.tsx"), "
 const ResetPassword = lazyWithRetry(() => import("./pages/ResetPassword.tsx"), "ResetPassword");
 const FAQ = lazyWithRetry(() => import("./pages/FAQ.tsx"), "FAQ");
 const Guide = lazyWithRetry(() => import("./pages/Guide.tsx"), "Guide");
+const WarningDetail = lazyWithRetry(() => import("./pages/WarningDetail.tsx"), "WarningDetail");
 const NotFound = lazyWithRetry(() => import("./pages/NotFound.tsx"), "NotFound");
 const MobileLayout = lazyWithRetry(() => import("@/components/mobile/MobileLayout"), "MobileLayout");
 
@@ -80,6 +81,7 @@ const App = () => {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/faq" element={<FAQ />} />
               <Route path="/guides/:slug" element={<Guide />} />
+              <Route path="/warnings/:alertId" element={<WarningDetail />} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
             </Routes>

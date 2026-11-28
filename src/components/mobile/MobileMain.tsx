@@ -590,7 +590,7 @@ export default function MobileMain() {
       {/* 2b. Current-location hazards - transparent, outlined per polygon color. */}
       <CurrentLocationHazards
         polygons={warningPolygons.polygons}
-        coords={homeRisk.coords}
+        coords={hometown}
         cityLabel={profile?.location ?? null}
       />
 

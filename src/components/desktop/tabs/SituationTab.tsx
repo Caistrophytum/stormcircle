@@ -11,7 +11,9 @@ import { useUnitSystem, displayLengthKm } from "@/hooks/useUnitSystem";
 import { useHomeCityRisk, type SPCRiskLevel } from "@/hooks/useHomeCityRisk";
 import { useHomeCityFireRisk, type FireRiskLevel } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
-import { pointInPolygon } from "@/lib/pointInPolygon";
+import { hometownCoverage } from "@/lib/cityCoverage";
+import { useHometownBoundary } from "@/hooks/useHometownBoundary";
+import { useHometownCoords } from "@/hooks/useHometownCoords";
 import { useWRSMetrics } from "@/hooks/useWRSMetrics";
 import CurrentLocationHazards from "@/components/CurrentLocationHazards";
 
@@ -84,16 +86,18 @@ export default function SituationTab() {
   const homeRisk = useHomeCityRisk(location);
   const fireRisk = useHomeCityFireRisk(location);
   const { polygons } = useWarningPolygons();
+  const hometown = useHometownCoords();
+  const boundary = useHometownBoundary();
   const { threatLevel } = useWRSMetrics();
   const unitSystem = useUnitSystem();
   const [comfortOpen, setComfortOpen] = useState(false);
 
   const hazards = useMemo(() => {
-    if (!homeRisk.coords) return [];
+    if (!hometown) return [];
     return polygons.filter(
-      (p) => p.geometry && pointInPolygon(homeRisk.coords!.lon, homeRisk.coords!.lat, p.geometry),
+      (p) => hometownCoverage(boundary, p.geometry, hometown) !== "none",
     );
-  }, [polygons, homeRisk.coords]);
+  }, [polygons, hometown, boundary]);
   const showHazards = hazards.length > 0;
 
   // Nearest convective warning (Tornado / Severe Thunderstorm / Flash Flood).
@@ -199,7 +203,7 @@ export default function SituationTab() {
             <GlowCard color="hsl(0 100% 60%)">
               <CurrentLocationHazards
                 polygons={polygons}
-                coords={homeRisk.coords}
+                coords={hometown}
                 cityLabel={null}
               />
             </GlowCard>

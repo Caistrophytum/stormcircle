@@ -12,7 +12,8 @@ import {
   getWarningColor,
   getExpiresLabel,
 } from "@/hooks/useWarningPolygons";
-import { pointInPolygon } from "@/lib/pointInPolygon";
+import { hometownCoverage } from "@/lib/cityCoverage";
+import { useHometownBoundary } from "@/hooks/useHometownBoundary";
 
 function severityRank(p: WarningPolygon): number {
   const ev = p.event ?? "";
@@ -53,10 +54,11 @@ export default function CurrentLocationHazards({
   style,
   className,
 }: Props) {
+  const boundary = useHometownBoundary();
   const hits = useMemo(() => {
     if (!coords) return [];
     const matched = polygons.filter(
-      (p) => p.geometry && pointInPolygon(coords.lon, coords.lat, p.geometry),
+      (p) => hometownCoverage(boundary, p.geometry, coords) !== "none",
     );
     // Dedupe by event: NWS frequently re-issues the same product (e.g. Air
     // Quality Alert) every few hours with a new alert_id but identical event
@@ -64,7 +66,7 @@ export default function CurrentLocationHazards({
     // so we keep the instance with the latest expiry (newest re-issue).
     const byEvent = new Map<string, WarningPolygon>();
     for (const p of matched) {
-      const key = p.event ?? "";
+      const key = `${p.event ?? ""}:${p.severity}`;
       const prev = byEvent.get(key);
       if (!prev) { byEvent.set(key, p); continue; }
       const pe = new Date(p.expires).getTime() || 0;
@@ -78,7 +80,7 @@ export default function CurrentLocationHazards({
       const eb = new Date(b.expires).getTime() || Infinity;
       return ea - eb;
     });
-  }, [polygons, coords]);
+  }, [polygons, coords, boundary]);
 
   if (!coords || hits.length === 0) return null;
 
@@ -138,6 +140,9 @@ export default function CurrentLocationHazards({
             >
               {p.event}
             </div>
+            {hometownCoverage(boundary, p.geometry, coords) === "partial" && (
+              <span className="font-mono text-[10px] text-muted-foreground">Partial Cover</span>
+            )}
             <div
               style={{
                 color,

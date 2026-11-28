@@ -10,6 +10,10 @@
 // and pushed to the user's registered browsers via Web Push.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pointInGeom, type Geom } from "../_shared/geo.ts";
+import clip from "npm:polygon-clipping@0.15.7";
+import { bounds, cityCoverage, partialWarningBody } from "../_shared/cityCoverage.ts";
+import { resolveCityBoundary } from "../_shared/cityBoundary.ts";
+import { geocodeHometown } from "../_shared/hometownGeocode.ts";
 import { fetchSounding, wrsFromSounding } from "../_shared/wrs-server.ts";
 import { sendPush, type VapidKeys } from "../_shared/webpush.ts";
 import { computeComfort, type Activity, type HourlyPoint } from "./comfort.ts";
@@ -80,22 +84,7 @@ interface Pending {
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
-async function geocode(label: string): Promise<{ lat: number; lon: number } | null> {
-  const first = label.split(",")[0]?.trim();
-  if (!first) return null;
-  const url =
-    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(first)}` +
-    `&count=5&language=en&format=json`;
-  const res = await fetch(url);
-  if (!res.ok) return null;
-  const json = await res.json();
-  const results: Array<Record<string, unknown>> = json?.results ?? [];
-  if (!results.length) return null;
-  const admin = label.split(",")[1]?.trim().toLowerCase();
-  const match =
-    (admin && results.find((r) => String(r.admin1 ?? "").toLowerCase() === admin)) || results[0];
-  return { lat: Number(match.latitude), lon: Number(match.longitude) };
-}
+const geocode = geocodeHometown;
 
 /** Great-circle distance in km. */
 function haversineKm(aLat: number, aLon: number, bLat: number, bLon: number): number {
@@ -406,6 +395,8 @@ Deno.serve(async (req) => {
     const now = Date.now();
 
     const geoCache = new Map<string, { lat: number; lon: number } | null>();
+    const boundaryCache = new Map<string, Geom | null>();
+    const boundaryStarted = Date.now();
     const wrsCache = new Map<string, number | null>();
     const forecastCache = new Map<string, TomorrowForecast | null>();
     let delivered = 0;
@@ -422,7 +413,13 @@ Deno.serve(async (req) => {
       if (!location) continue;
       if (!geoCache.has(location)) geoCache.set(location, await geocode(location));
       const pt = geoCache.get(location);
-      if (pt) points.set(pref.user_id, pt);
+      if (pt) {
+        points.set(pref.user_id, pt);
+        if (doAlerts && !boundaryCache.has(location) && Date.now() - boundaryStarted < 20_000) {
+          try { boundaryCache.set(location, await resolveCityBoundary(supabase, location, pt)); }
+          catch (e) { console.warn("[notify-dispatch] city outline unavailable", String(e)); boundaryCache.set(location, null); }
+        }
+      }
     }
 
     // PERF: the alert table carries ~16MB of GeoJSON. Loading it whole killed
@@ -434,16 +431,18 @@ Deno.serve(async (req) => {
       severity: string | null;
       headline: string | null;
       area_desc: string | null;
+      partial: boolean;
     }
     const coveringByUser = new Map<string, CoveringAlert[]>();
     if (points.size && doAlerts) {
       // PERF: ask the database only for alerts whose bounding box contains
       // each distinct subscriber point (bbox columns are kept by a trigger),
       // then run the exact polygon test on those few candidates.
-      const usersByPoint = new Map<string, { lat: number; lon: number; uids: string[] }>();
+      const usersByPoint = new Map<string, { lat: number; lon: number; city: Geom | null; uids: string[] }>();
       for (const [uid, pt] of points) {
-        const k = `${pt.lat.toFixed(4)},${pt.lon.toFixed(4)}`;
-        const e = usersByPoint.get(k) ?? { lat: pt.lat, lon: pt.lon, uids: [] };
+        const location = profileById.get(uid)?.location ?? "";
+        const k = location || `${pt.lat.toFixed(4)},${pt.lon.toFixed(4)}`;
+        const e = usersByPoint.get(k) ?? { lat: pt.lat, lon: pt.lon, city: boundaryCache.get(location) ?? null, uids: [] };
         e.uids.push(uid);
         usersByPoint.set(k, e);
       }
@@ -452,11 +451,12 @@ Deno.serve(async (req) => {
       const CONC = 4;
       for (let i = 0; i < entries.length; i += CONC) {
         await Promise.all(entries.slice(i, i + CONC).map(async (e) => {
+          const box = e.city ? bounds(e.city) : { minLon: e.lon, maxLon: e.lon, minLat: e.lat, maxLat: e.lat };
           const { data: cands, error: cErr } = await supabase
             .from("active_alerts")
             .select("alert_id, event, severity, headline, area_desc, expires_at, geometry")
-            .lte("bbox_min_lon", e.lon).gte("bbox_max_lon", e.lon)
-            .lte("bbox_min_lat", e.lat).gte("bbox_max_lat", e.lat)
+            .lte("bbox_min_lon", box.maxLon).gte("bbox_max_lon", box.minLon)
+            .lte("bbox_min_lat", box.maxLat).gte("bbox_max_lat", box.minLat)
             .or(`expires_at.is.null,expires_at.gte.${nowIso}`)
             .limit(200);
           if (cErr) {
@@ -465,7 +465,8 @@ Deno.serve(async (req) => {
           }
           for (const a of cands ?? []) {
             if (a.expires_at && new Date(a.expires_at).getTime() <= now) continue;
-            if (!pointInGeom(e.lon, e.lat, a.geometry as unknown as Geom)) continue;
+            const coverage = cityCoverage(e.city, a.geometry as unknown as Geom, e, clip);
+            if (coverage === "none") continue;
             for (const uid of e.uids) {
               const list = coveringByUser.get(uid) ?? [];
               list.push({
@@ -474,6 +475,7 @@ Deno.serve(async (req) => {
                 severity: a.severity,
                 headline: a.headline,
                 area_desc: a.area_desc,
+                partial: coverage === "partial",
               });
               coveringByUser.set(uid, list);
             }
@@ -506,21 +508,21 @@ Deno.serve(async (req) => {
           if (pref.alerts_new) {
             pending.push({
               title: `${a.event ?? "Weather alert"} - ${cityLabel}`,
-              body: a.headline || a.area_desc || `${a.event} in effect for your area.`,
+              body: a.partial ? partialWarningBody(a.event ?? "Weather warning", cityLabel) : a.headline || a.area_desc || `${a.event} in effect for your area.`,
               category: "alert_new",
               severity: sev,
               dedupe: `alert:new:${a.alert_id}`,
-              payload: { alertId: a.alert_id, event: a.event, severity: sev },
+              payload: { alertId: a.alert_id, event: a.event, severity: sev, partial: a.partial, url: `/warnings/${encodeURIComponent(a.alert_id)}${a.partial ? "?partial=1" : ""}` },
             });
           }
         } else if (pref.alerts_upgrade && (SEV_RANK[sev] ?? 0) > (SEV_RANK[prevSev] ?? 0)) {
           pending.push({
             title: `${a.event ?? "Alert"} upgraded to ${sev}`,
-            body: a.headline || `${a.event} severity increased in ${cityLabel}.`,
+            body: a.partial ? `${a.event} severity increased in your area, and covers ${cityLabel} partially. Click for more information.` : a.headline || `${a.event} severity increased in ${cityLabel}.`,
             category: "alert_upgrade",
             severity: sev,
             dedupe: `alert:upg:${a.alert_id}:${sev}`,
-            payload: { alertId: a.alert_id, event: a.event, severity: sev },
+            payload: { alertId: a.alert_id, event: a.event, severity: sev, partial: a.partial, url: `/warnings/${encodeURIComponent(a.alert_id)}${a.partial ? "?partial=1" : ""}` },
           });
         }
       }
@@ -756,6 +758,7 @@ Deno.serve(async (req) => {
           category: item.category,
           severity: item.severity,
           id: inserted.id,
+          url: typeof item.payload.url === "string" ? item.payload.url : "/",
         });
         for (const s of subs) {
           try {

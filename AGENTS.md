@@ -11,5 +11,7 @@
 - Weather and exercise resolve hometown through `useHometownCoords`; WRS uses selected city or hometown directly rather than waiting for radar initialization or outlook polling.
 - Username sign-in resolves the email inside the `username-login` function (server-side) because profiles are private to their owner and emails must never reach the browser.
 - Users inactive 7+ days (profiles.last_active_at, touched daily via `touch_last_active`) are skipped by notify-dispatch, lose push registrations in maintenance, and are signed out on return, so stale devices get no ghost notifications.
-- notify-dispatch finds alert candidates via trigger-maintained bbox columns on `active_alerts`, then runs exact polygon tests; never page full geometry.
+- notify-dispatch finds alert candidates via trigger-maintained bbox columns on `active_alerts` overlapping the hometown boundary (or point when unavailable), then runs exact area tests; never page full geometry.
+- Hometown warning coverage shares polygon-clipping classification between UI and notify-dispatch; city outlines use a separate service-only cache and authenticated lookup to avoid repeated geocoding and warning-region cache bloat.
+- Verified boundary bootstrap data may cover an upstream-blocked city; never substitute a radius or bounding box for a missing municipal outline, and retain point matching when an outline cannot be resolved.
 - Live WRS and the 24h forecast slider share the pure parser in `src/lib/soundingParse.ts`; the forecast fetch is lazy (first slider touch) so live and simulated scores never drift and no extra polling runs.

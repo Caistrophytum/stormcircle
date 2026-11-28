@@ -95,6 +95,24 @@ export type Database = {
         }
         Relationships: []
       }
+      city_boundary_cache: {
+        Row: {
+          geometry: Json | null
+          label: string
+          updated_at: string
+        }
+        Insert: {
+          geometry?: Json | null
+          label: string
+          updated_at?: string
+        }
+        Update: {
+          geometry?: Json | null
+          label?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       email_send_log: {
         Row: {
           created_at: string

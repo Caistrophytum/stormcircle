@@ -18,6 +18,7 @@ export interface AppNotification {
   severity: string | null;
   read: boolean;
   created_at: string;
+  payload?: { url?: string; alertId?: string; partial?: boolean } | null;
 }
 
 const LIMIT = 30;
@@ -38,7 +39,7 @@ export function useNotifications() {
       setLoading(true);
       const { data } = await supabase
         .from("notifications")
-        .select("id, title, body, category, severity, read, created_at")
+        .select("id, title, body, category, severity, read, created_at, payload")
         .order("created_at", { ascending: false })
         .limit(LIMIT);
       if (!cancelled) {

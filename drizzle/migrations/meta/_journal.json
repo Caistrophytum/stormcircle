@@ -78,6 +78,13 @@
       "when": 1793895592209,
       "tag": "0010_active_alerts_upstream_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795866510338,
+      "tag": "0011_cache_hometown_boundaries",
+      "breakpoints": true
     }
   ]
 }

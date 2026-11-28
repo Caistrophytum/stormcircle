@@ -10,6 +10,8 @@ import { useNotifications } from "@/hooks/useNotifications";
 import { usePushRegistration } from "@/hooks/usePushRegistration";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 
 const SEVERITY_COLOR: Record<string, string> = {
   Extreme: "hsl(0 100% 60%)",
@@ -126,6 +128,11 @@ export default function NotificationBell({ compact = false }: { compact?: boolea
                   </span>
                 </div>
                 <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{n.body}</p>
+                {n.payload?.url?.startsWith("/warnings/") && (
+                  <Button asChild variant="link" size="sm" className="h-auto px-0 py-1 text-[11px]">
+                    <Link to={n.payload.url}>More information</Link>
+                  </Button>
+                )}
               </div>
             ))
           )}
