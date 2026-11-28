@@ -188,11 +188,12 @@ export type WRSTrend =
   | "Destabilizing"
   | "Rapidly destabilizing";
 
-/** Trend from the change between the first and last available outlook hours. */
+/** Trend from the six-hour average compared with the first hour, so one late spike cannot dominate. */
 export function wrsTrend(outlook: Array<WRSOutlookHour | null>): WRSTrend | null {
   const valid = outlook.filter((hour): hour is WRSOutlookHour => hour !== null);
   if (valid.length < 2) return null;
-  const delta = valid[valid.length - 1].score - valid[0].score;
+  const average = valid.reduce((sum, hour) => sum + hour.score, 0) / valid.length;
+  const delta = average - valid[0].score;
   if (delta <= -15) return "Rapidly stabilizing";
   if (delta <= -5) return "Stabilizing";
   if (delta < 5) return "Staying the same";
