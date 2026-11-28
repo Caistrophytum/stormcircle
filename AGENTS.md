@@ -16,4 +16,5 @@
 - Weather, WRS and recaps use saved city-centre coordinates; warning UI, exercise restrictions and warning notifications use the separate saved warning point, with geocoded centre fallback for legacy accounts, so GPS does not change city weather.
 - Keep the retired city-boundary endpoint as an authenticated null-geometry compatibility response for older published clients; it must never geocode, read or repopulate the deprecated outline cache.
 - Browser hometown coordinate caching retains only the current legacy city; remove it when profile city coordinates exist, preserving other weather, map and authentication caches.
-- Live WRS and the 24h forecast slider share the pure parser in `src/lib/soundingParse.ts`; the forecast fetch is lazy (first slider touch) so live and simulated scores never drift and no extra polling runs.
+- Live WRS, the 24h forecast slider, notifications, and Discord share parsing and scoring under `supabase/functions/_shared/`; website files only re-export them, and the forecast fetch stays lazy until the first slider touch.
+- Discord interactions verify Ed25519 signatures before parsing, defer valid `/stormcircle` commands immediately, and use per-user throttling plus two-minute location caching so external weather work stays bounded.

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchJsonCached } from "@/lib/apiCache";
 import { useRefreshTick } from "./useRefreshTick";
+import {
+  airQualityUrl,
+  currentWeatherUrl,
+  parseCurrentWeather,
+} from "../../supabase/functions/_shared/weather";
 
 export interface HometownWeather {
   temperatureC: number | null;
@@ -61,18 +66,7 @@ export function useHometownWeather(location: LatLon | null): HometownWeather {
     let cancelled = false;
     const { lat, lon } = location;
 
-    const url =
-      `https://api.open-meteo.com/v1/forecast` +
-      `?latitude=${lat}&longitude=${lon}` +
-      `&current=temperature_2m,dewpoint_2m,apparent_temperature,wind_speed_10m,pressure_msl,cloud_cover` +
-      `&hourly=uv_index,pressure_msl&past_days=1` +
-      `&timezone=UTC`;
-
-    const currentHourIso = () => {
-      const now = new Date();
-      // Open-Meteo hourly times are ISO 8601 with :00 minutes.
-      return now.toISOString().slice(0, 13) + ":00";
-    };
+    const url = currentWeatherUrl(lat, lon);
 
     const fetchNow = async (showLoading: boolean) => {
       // A location change (showLoading) always wins over the in-flight guard:
@@ -85,49 +79,23 @@ export function useHometownWeather(location: LatLon | null): HometownWeather {
       try {
         // Shared 4-minute cache, deduped against the other Open-Meteo hooks.
         // AQI comes from a separate endpoint and must not fail the block.
-        const aqiUrl =
-          `https://air-quality-api.open-meteo.com/v1/air-quality` +
-          `?latitude=${lat}&longitude=${lon}&current=us_aqi&timezone=UTC`;
+        const aqiUrl = airQualityUrl(lat, lon);
         const [json, aqiJson] = await Promise.all([
           fetchJsonCached<any>(url, 4 * 60_000),
           fetchJsonCached<any>(aqiUrl, 4 * 60_000).catch(() => null),
         ]);
-        const c = json?.current ?? {};
-        const hourly = json?.hourly ?? {};
-        const times: string[] = hourly.time ?? [];
-        const uvValues: number[] = hourly.uv_index ?? [];
-        const hourIso = currentHourIso();
-        const hourIdx = times.length > 0 ? times.indexOf(hourIso) : -1;
-        const uvIndex =
-          times.length > 0
-            ? uvValues[Math.max(0, hourIdx)] ?? uvValues[0] ?? null
-            : null;
-
-        // 3-hour barometric trend: current MSLP minus the reading 3 hours ago.
-        const mslpValues: (number | null)[] = hourly.pressure_msl ?? [];
-        const pressureHpa =
-          typeof c.pressure_msl === "number"
-            ? c.pressure_msl
-            : hourIdx >= 0 && typeof mslpValues[hourIdx] === "number"
-              ? (mslpValues[hourIdx] as number)
-              : null;
-        const past = hourIdx >= 3 ? mslpValues[hourIdx - 3] : null;
-        const pressureTrend3hHpa =
-          pressureHpa != null && typeof past === "number" ? pressureHpa - past : null;
-        const aqiUs =
-          typeof aqiJson?.current?.us_aqi === "number" ? aqiJson.current.us_aqi : null;
+        const parsed = parseCurrentWeather(json, aqiJson);
         if (cancelled) return;
         setData({
-          temperatureC: typeof c.temperature_2m === "number" ? c.temperature_2m : null,
-          dewpointC: typeof c.dewpoint_2m === "number" ? c.dewpoint_2m : null,
-          apparentTemperatureC:
-            typeof c.apparent_temperature === "number" ? c.apparent_temperature : null,
-          windSpeedKmh: typeof c.wind_speed_10m === "number" ? c.wind_speed_10m : null,
-          uvIndex: typeof uvIndex === "number" ? uvIndex : null,
-          cloudCoverPct: typeof c.cloud_cover === "number" ? c.cloud_cover : null,
-          pressureHpa,
-          pressureTrend3hHpa,
-          aqiUs,
+          temperatureC: parsed.temperatureC,
+          dewpointC: parsed.dewpointC,
+          apparentTemperatureC: parsed.apparentTemperatureC,
+          windSpeedKmh: parsed.windSpeedKmh,
+          uvIndex: parsed.uvIndex,
+          cloudCoverPct: parsed.cloudCoverPct,
+          pressureHpa: parsed.pressureHpa,
+          pressureTrend3hHpa: parsed.pressureTrend3hHpa,
+          aqiUs: parsed.aqiUs,
           loading: false,
           error: false,
         });

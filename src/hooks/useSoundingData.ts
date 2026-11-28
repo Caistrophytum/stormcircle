@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchJsonCached } from "@/lib/apiCache";
 import { useRefreshTick } from "./useRefreshTick";
-import { currentHourIndex, HOURLY_UPPER, parseSounding, SURFACE_VARS } from "@/lib/soundingParse";
+import { liveSoundingUrl, parseLiveSounding } from "../../supabase/functions/_shared/weather";
 
 export interface SoundingData {
   cape: number | null;
@@ -77,17 +77,8 @@ export function useSoundingData(location: LatLon | null): SoundingData {
     let cancelled = false;
     const { lat, lon } = location;
 
-    // `current` covers everything Open-Meteo exposes at the surface; the
-    // mid-level (700 hPa) RH and 850/500 hPa winds must come from `hourly`
-    // since pressure-level variables aren't available on `current`. We grab
-    // a single forecast day and pick the index matching the current UTC hour.
-    // Wind speeds requested in m/s to keep the shear math unit-consistent.
-    const url =
-      `https://api.open-meteo.com/v1/forecast` +
-      `?latitude=${lat}&longitude=${lon}` +
-      `&current=${SURFACE_VARS}` +
-      `&hourly=${HOURLY_UPPER}` +
-      `&wind_speed_unit=ms&forecast_days=1&timezone=UTC`;
+    // URL construction and parsing are shared with Discord and notifications.
+    const url = liveSoundingUrl(lat, lon);
 
     const fetchSounding = async (showLoading: boolean) => {
       // In-flight guard prevents overlapping requests when Open-Meteo is slow.
@@ -105,8 +96,7 @@ export function useSoundingData(location: LatLon | null): SoundingData {
         // Soundings only move hourly upstream; a 5-minute shared cache keeps
         // the desktop and mobile WRS panels from each issuing their own call.
         const json = await fetchJsonCached<any>(url, 5 * 60_000);
-        const times: string[] = json?.hourly?.time ?? [];
-        const parsed = parseSounding(json?.current ?? {}, json?.hourly, currentHourIndex(times));
+        const parsed = parseLiveSounding(json);
         if (cancelled) return;
         setData({ ...parsed, loading: false, error: false });
       } catch (err) {

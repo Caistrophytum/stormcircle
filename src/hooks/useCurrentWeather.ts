@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchJsonCached } from "@/lib/apiCache";
 import { useRefreshTick } from "./useRefreshTick";
+import { currentWeatherUrl, parseCurrentWeather } from "../../supabase/functions/_shared/weather";
 
 export interface CurrentWeather {
   temperatureC: number | null;
@@ -46,11 +47,7 @@ export function useCurrentWeather(location: LatLon | null): CurrentWeather {
     let cancelled = false;
     const { lat, lon } = location;
 
-    const url =
-      `https://api.open-meteo.com/v1/forecast` +
-      `?latitude=${lat}&longitude=${lon}` +
-      `&current=temperature_2m,dewpoint_2m,relative_humidity_2m,pressure_msl` +
-      `&timezone=UTC`;
+    const url = currentWeatherUrl(lat, lon);
 
     const fetchNow = async (showLoading: boolean) => {
       // In-flight guard so slow Open-Meteo responses don't pile up.
@@ -67,13 +64,13 @@ export function useCurrentWeather(location: LatLon | null): CurrentWeather {
         // Shared 4-minute cache: the desktop metrics tab and the mobile
         // screen ask for the same URL, and the refresh tick is 60s.
         const json = await fetchJsonCached<any>(url, 4 * 60_000);
-        const c = json?.current ?? {};
+        const parsed = parseCurrentWeather(json);
         if (cancelled) return;
         setData({
-          temperatureC: typeof c.temperature_2m === "number" ? c.temperature_2m : null,
-          dewpointC: typeof c.dewpoint_2m === "number" ? c.dewpoint_2m : null,
-          humidity: typeof c.relative_humidity_2m === "number" ? c.relative_humidity_2m : null,
-          pressureHpa: typeof c.pressure_msl === "number" ? c.pressure_msl : null,
+          temperatureC: parsed.temperatureC,
+          dewpointC: parsed.dewpointC,
+          humidity: parsed.humidity,
+          pressureHpa: parsed.pressureHpa,
           loading: false,
           error: false,
         });

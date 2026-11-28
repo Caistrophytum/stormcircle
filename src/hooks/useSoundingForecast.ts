@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchJsonCached } from "@/lib/apiCache";
 import type { LatLon, SoundingData } from "@/hooks/useSoundingData";
-import { currentHourIndex, hourlySurface, HOURLY_UPPER, parseSounding, SURFACE_VARS } from "@/lib/soundingParse";
+import { forecastSoundingUrl, parseForecastSoundings } from "../../supabase/functions/_shared/weather";
 
 export interface ForecastHour {
   /** ISO UTC hour, e.g. "2026-11-06T18:00". */
@@ -26,25 +26,14 @@ export function useSoundingForecast(location: LatLon | null, enabled: boolean) {
     if (!enabled || !location) return;
     let cancelled = false;
     setState((s) => (s.key === key && s.hours.length ? s : { key, hours: [], loading: true }));
-    const url =
-      `https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}` +
-      `&hourly=${SURFACE_VARS},${HOURLY_UPPER}&wind_speed_unit=ms&past_hours=1&forecast_hours=26&timezone=UTC`;
+    const url = forecastSoundingUrl(location.lat, location.lon);
     fetchJsonCached<any>(url, 30 * 60_000)
       .then((json) => {
         if (cancelled) return;
-        const times: string[] = json?.hourly?.time ?? [];
-        const start = currentHourIndex(times);
-        const hours: ForecastHour[] = [];
-        for (let i = start; i < times.length && hours.length < 25; i++) {
-          hours.push({
-            time: times[i],
-            sounding: {
-              ...parseSounding(hourlySurface(json.hourly, i), json.hourly, i),
-              loading: false,
-              error: false,
-            },
-          });
-        }
+        const hours: ForecastHour[] = parseForecastSoundings(json).map((hour) => ({
+          time: hour.time,
+          sounding: { ...hour.sounding, loading: false, error: false },
+        }));
         setState({ key, hours, loading: false });
       })
       .catch(() => {

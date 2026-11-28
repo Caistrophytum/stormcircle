@@ -20,6 +20,25 @@ export interface SelectedCity {
   countryCode?: string;
 }
 
+export function cityFromSearch(search: string): SelectedCity | null {
+  const params = new URLSearchParams(search);
+  const name = params.get("city")?.trim() ?? "";
+  const latRaw = params.get("lat");
+  const lonRaw = params.get("lon");
+  if (!latRaw || !lonRaw) return null;
+  const lat = Number(latRaw);
+  const lon = Number(lonRaw);
+  if (!name || name.length > 200 || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const country = params.get("country")?.toUpperCase();
+  return {
+    name,
+    lat,
+    lon,
+    countryCode: country && /^[A-Z]{2}$/.test(country) ? country : undefined,
+  };
+}
+
 interface CityContextValue {
   selectedCity: SelectedCity | null;
   setSelectedCity: (city: SelectedCity | null) => void;
@@ -29,7 +48,9 @@ const CityContext = createContext<CityContextValue | null>(null);
 
 /** Wrap your tree in this once (we do it inside Index.tsx). */
 export const CityProvider = ({ children }: { children: ReactNode }) => {
-  const [selectedCity, setSelectedCity] = useState<SelectedCity | null>(null);
+  const [selectedCity, setSelectedCity] = useState<SelectedCity | null>(
+    () => cityFromSearch(typeof window === "undefined" ? "" : window.location.search),
+  );
   // Perf: memoize the context value so consumers don't re-render on every
   // parent render just because we allocated a fresh `{ selectedCity, ... }`
   // object. `setSelectedCity` is stable across renders (from useState).

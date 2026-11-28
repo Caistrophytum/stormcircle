@@ -9,3 +9,7 @@ project_id = "cmugqctuyqsimhfxruap"
     verify_jwt = false
   [functions.username-login]
     verify_jwt = false
+  [functions.discord-bot]
+    verify_jwt = false
+  [functions.discord-register]
+    verify_jwt = false

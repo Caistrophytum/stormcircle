@@ -9,16 +9,10 @@
  *     falls back to the first result.
  */
 import { fetchJsonCached } from "@/lib/apiCache";
+import { geocodeResults, geocodingUrl } from "../../supabase/functions/_shared/geocode";
+import type { GeocodeResult } from "../../supabase/functions/_shared/geocode";
 
-export interface GeocodeResult {
-  id?: number;
-  name: string;
-  admin1?: string;
-  country_code?: string;
-  latitude: number;
-  longitude: number;
-  [key: string]: unknown;
-}
+export type { GeocodeResult };
 
 export async function searchGeocode(
   name: string,
@@ -29,11 +23,8 @@ export async function searchGeocode(
   // Global search - Open-Meteo geocoder covers every city worldwide.
   // The radar module handles US-only NEXRAD by falling back to Washington DC
   // when a non-US city is selected.
-  const url =
-    `https://geocoding-api.open-meteo.com/v1/search` +
-    `?name=${encodeURIComponent(trimmed)}&count=${count}&language=en&format=json`;
-  const json = await fetchJsonCached<{ results?: GeocodeResult[] }>(url, 24 * 60 * 60_000);
-  return (json?.results ?? []) as GeocodeResult[];
+  const json = await fetchJsonCached<unknown>(geocodingUrl(trimmed, count), 24 * 60 * 60_000);
+  return geocodeResults(json);
 }
 
 // NOTE: A shared `formatCityLabel` helper used to live here. All four call
