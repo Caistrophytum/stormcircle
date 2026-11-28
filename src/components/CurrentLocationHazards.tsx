@@ -7,6 +7,9 @@
  * so the parent layout collapses naturally.
  */
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   type WarningPolygon,
   getWarningColor,
@@ -148,6 +151,11 @@ export default function CurrentLocationHazards({
             >
               {getExpiresLabel(p.expires)}
             </div>
+            <Button asChild variant="link" size="sm" className="h-auto self-start px-0 py-1 font-mono text-[11px]">
+              <Link to={`/warnings/${encodeURIComponent(p.id)}`} aria-label={`More information about ${p.event}`}>
+                More information <ArrowRight className="size-3" />
+              </Link>
+            </Button>
           </div>
         );
       })}
