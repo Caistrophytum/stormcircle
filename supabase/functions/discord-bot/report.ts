@@ -39,9 +39,34 @@ export interface LocationReport {
 type Fetcher = typeof fetch;
 
 async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit = {}): Promise<any> {
-  const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(10_000) });
-  if (!response.ok) throw new Error(`Weather provider returned HTTP ${response.status}`);
-  return await response.json();
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(8_000) });
+      if (!response.ok) {
+        const error = new Error(`Weather provider returned HTTP ${response.status}`);
+        if (attempt === 1 && (response.status === 429 || response.status >= 500)) {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+      return await response.json();
+    } catch (error) {
+      lastError = error;
+      if (attempt === 2) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+async function withStage<T>(stage: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${stage} failed: ${detail}`);
+  }
 }
 
 function alertSeverity(value: unknown): ActiveAlert["severity"] {
@@ -101,15 +126,17 @@ export async function loadLocationReport(
   alertLookup: AlertLookup = siteAlertLookup,
 ): Promise<LocationReport | null> {
   const query = parseLocationQuery(location);
-  const geocodeJson = await fetchJson(fetcher, geocodingUrl(query.name, query.hints.length ? 50 : 6));
+  const geocodeJson = await withStage("place lookup", () =>
+    fetchJson(fetcher, geocodingUrl(query.name, query.hints.length ? 50 : 6))
+  );
   const matches = pickPlaces(geocodeResults(geocodeJson), query.hints);
   const place = matches[0];
   if (!place) return null;
   const others = query.hints.length ? [] : matches.slice(1, 6);
 
   const [weatherJson, forecastJson, alertResult] = await Promise.all([
-    fetchJson(fetcher, currentWeatherUrl(place.latitude, place.longitude)),
-    fetchJson(fetcher, forecastSoundingUrl(place.latitude, place.longitude)),
+    withStage("current weather", () => fetchJson(fetcher, currentWeatherUrl(place.latitude, place.longitude))),
+    withStage("WRS forecast", () => fetchJson(fetcher, forecastSoundingUrl(place.latitude, place.longitude))),
     alertLookup(place.latitude, place.longitude, now)
       .then((alerts) => ({ alerts, failed: false }))
       .catch((error) => {

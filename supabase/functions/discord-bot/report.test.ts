@@ -140,3 +140,25 @@ Deno.test("unknown locations return null for a friendly follow-up", async () => 
   const fetcher = (async () => Response.json({ results: [] })) as typeof fetch;
   assertEquals(await loadLocationReport("not-a-real-place", fetcher, NOW), null);
 });
+
+Deno.test("one stalled request per provider stage is retried before reporting an error", async () => {
+  const base = mockFetcher("IL");
+  const failed = new Set<string>();
+  const attempts = new Map<string, number>();
+  const flakyFetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const stage = url.startsWith("https://geocoding-api.open-meteo.com")
+      ? "place"
+      : url.includes("&current=") ? "current" : "forecast";
+    attempts.set(stage, (attempts.get(stage) ?? 0) + 1);
+    if (!failed.has(stage)) {
+      failed.add(stage);
+      throw new DOMException("The operation timed out", "TimeoutError");
+    }
+    return await base(input, init);
+  }) as typeof fetch;
+
+  const report = await loadLocationReport("Haifa", flakyFetcher, NOW, lookup);
+  assert(report);
+  assertEquals(Object.fromEntries(attempts), { place: 2, current: 2, forecast: 2 });
+});
