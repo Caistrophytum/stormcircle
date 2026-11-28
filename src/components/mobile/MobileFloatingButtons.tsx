@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { LegalLinks } from "@/components/legal/LegalLinks";
 import type { MobileScreenId } from "./MobileLayout";
 
 interface Props {
@@ -112,9 +113,12 @@ export default function MobileFloatingButtons({ open, onToggle, onClose, onOpen 
           })}
         </div>
 
-        <div className="mt-auto flex items-center gap-2 border-t border-border px-2 pt-4 font-mono text-[10px] uppercase text-neon-green">
-          <span className="size-1.5 rounded-full bg-neon-green shadow-[0_0_6px_hsl(var(--neon-green))]" />
-          Navigation ready
+        <div className="mt-auto flex flex-col gap-2 border-t border-border px-2 pt-4">
+          <LegalLinks className="text-[11px] normal-case tracking-normal" />
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase text-neon-green">
+            <span className="size-1.5 rounded-full bg-neon-green shadow-[0_0_6px_hsl(var(--neon-green))]" />
+            Navigation ready
+          </div>
         </div>
       </nav>
 

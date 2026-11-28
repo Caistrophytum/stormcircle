@@ -1,4 +1,3 @@
-import { LegalLinks } from "@/components/legal/LegalLinks";
 import { lazy, Suspense, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import StatusBar from "@/components/StatusBar";
@@ -42,8 +41,6 @@ const Index = () => {
                   onHazardsReleasedHeightChange={setHazardsReleasedPx}
                 />
               </Suspense>
-
-              <LegalLinks className="absolute bottom-1 left-1/2 z-20 -translate-x-1/2 rounded-sm bg-background/70 px-2 py-0.5" />
 
               {/* Bottom-right floating dock + chat */}
               <div className="pointer-events-none absolute bottom-4 right-4 z-30 flex items-end gap-3">
