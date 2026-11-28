@@ -1,3 +1,4 @@
+import { parseLocationQuery, pickPlaces, placeFullTitle, placeRegionLabel } from "./place.ts";
 import { geocodeResults, geocodingUrl, placeTitle, type GeocodeResult } from "../_shared/geocode.ts";
 import {
   currentWeatherUrl,
@@ -30,6 +31,8 @@ export interface LocationReport {
   weather: CurrentWeatherData;
   alerts: ActiveAlert[];
   alertFetchFailed: boolean;
+  /** Other same-named places, shown when the user gave no state or country. */
+  others?: GeocodeResult[];
   outlook: Array<WRSOutlookHour | null>;
 }
 
@@ -97,9 +100,12 @@ export async function loadLocationReport(
   now = new Date(),
   alertLookup: AlertLookup = siteAlertLookup,
 ): Promise<LocationReport | null> {
-  const geocodeJson = await fetchJson(fetcher, geocodingUrl(location, 1));
-  const place = geocodeResults(geocodeJson)[0];
+  const query = parseLocationQuery(location);
+  const geocodeJson = await fetchJson(fetcher, geocodingUrl(query.name, query.hints.length ? 50 : 6));
+  const matches = pickPlaces(geocodeResults(geocodeJson), query.hints);
+  const place = matches[0];
   if (!place) return null;
+  const others = query.hints.length ? [] : matches.slice(1, 6);
 
   const [weatherJson, forecastJson, alertResult] = await Promise.all([
     fetchJson(fetcher, currentWeatherUrl(place.latitude, place.longitude)),
@@ -115,6 +121,7 @@ export async function loadLocationReport(
   const forecast = parseForecastSoundings(forecastJson, now);
   return {
     place,
+    others,
     weather: parseCurrentWeather(weatherJson, undefined, now),
     alerts: alertResult.alerts,
     alertFetchFailed: alertResult.failed,
@@ -267,13 +274,18 @@ export function buildDiscordPayload(report: LocationReport) {
   const top = report.alerts?.length ? mostSevere(report.alerts) : null;
   return {
     embeds: [{
-      title: placeTitle(report.place).slice(0, 256),
+      title: placeFullTitle(report.place).slice(0, 256),
       description: plainLanguageSummary(report),
       color: top ? ALERT_COLORS[top.severity] : 0x57f287,
       fields: [
         { name: "Current conditions", value: currentConditionsField(report.weather).slice(0, 1024) },
         { name: "Active warnings", value: alertsField(report) },
         { name: "Weather Risk Score (WRS) · next 6 hours", value: outlookField(report.outlook).slice(0, 1024) },
+        ...(report.others?.length ? [{
+          name: "Not the right place?",
+          value: (`Other matches: ${report.others.map(placeRegionLabel).join(" · ")}\n` +
+            `Add a state, county or country, e.g. \`${report.place.name}, ${report.others[0].admin1 ?? report.others[0].country ?? ""}\``).slice(0, 1024),
+        }] : []),
       ],
       url: "https://stormcircle.net/",
       footer: { text: "StormCircle.net" },
