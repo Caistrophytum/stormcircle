@@ -13,6 +13,7 @@
  * (case-sensitive) into the confirmation dialog before the destructive RPC
  * `delete_user` is invoked.
  */
+import { SiteFooter } from "@/components/legal/LegalLinks";
 import { useEffect, useState, FormEvent } from "react";
 import { Helmet } from "react-helmet-async";
 import { useNavigate, Link, useLocation } from "react-router-dom";
@@ -637,6 +638,7 @@ const AccountCenter = ({ hideBackLink = false }: { hideBackLink?: boolean } = {}
         </AlertDialogContent>
       </AlertDialog>
     </main>
+      <SiteFooter />
     </>
   );
 };

@@ -15,6 +15,7 @@
  *   • All redirects after successful auth use hardcoded relative paths
  *     (no open-redirect vector via query params)
  */
+import { LegalLinks } from "@/components/legal/LegalLinks";
 import { useState, FormEvent } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, useNavigate } from "react-router-dom";
@@ -642,6 +643,10 @@ const Auth = () => {
               )}
             </div>
           </div>
+          <p className="mt-4 text-center text-[10px] font-mono text-muted-foreground">
+            By using StormCircle you agree to our
+          </p>
+          <LegalLinks className="mt-1 justify-center" />
         </div>
       </main>
     </>

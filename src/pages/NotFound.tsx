@@ -5,6 +5,7 @@
  * a real route lands here. We log to the console (handy when debugging
  * broken links) and offer a one-click way back to the home page.
  */
+import { SiteFooter } from "@/components/legal/LegalLinks";
 import { useLocation } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { useEffect } from "react";
@@ -34,6 +35,7 @@ const NotFound = () => {
         </a>
       </div>
     </div>
+    <SiteFooter />
     </>
   );
 };

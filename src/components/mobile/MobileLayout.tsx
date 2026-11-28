@@ -1,3 +1,4 @@
+import { LegalLinks } from "@/components/legal/LegalLinks";
 /**
  * MobileLayout - root container for the mobile (<1024px) experience.
  *
@@ -56,6 +57,8 @@ export default function MobileLayout() {
         <main style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <MobileMain />
         </main>
+
+        <LegalLinks className="absolute bottom-1 left-2 z-10 rounded-sm bg-background/70 px-1.5 py-0.5 text-[9px]" />
 
         {/* Persistent floating action buttons (bottom-right). */}
         <MobileFloatingButtons

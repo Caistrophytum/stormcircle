@@ -1,3 +1,4 @@
+import { SiteFooter } from "@/components/legal/LegalLinks";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Helmet } from "react-helmet-async";
@@ -25,6 +26,7 @@ export default function WarningDetail() {
   const instruction = typeof properties.instruction === "string" ? properties.instruction : "";
   const expired = warning?.expires_at && new Date(warning.expires_at).getTime() <= Date.now();
   return (
+    <>
     <main className="min-h-screen bg-background text-foreground">
       <Helmet><title>{warning?.event ?? "Warning details"} | StormCircle</title><meta name="robots" content="noindex" /></Helmet>
       <article className="mx-auto max-w-2xl px-5 py-8">
@@ -45,5 +47,7 @@ export default function WarningDetail() {
         )}
       </article>
     </main>
+      <SiteFooter />
+    </>
   );
 }

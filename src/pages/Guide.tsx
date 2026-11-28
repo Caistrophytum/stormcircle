@@ -1,3 +1,4 @@
+import { SiteFooter } from "@/components/legal/LegalLinks";
 import { Helmet } from "react-helmet-async";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, BookOpen } from "lucide-react";
@@ -69,6 +70,7 @@ const Guide = () => {
           </ul>
         </div>
       </article>
+      <SiteFooter />
     </div>
   );
 };

@@ -4,6 +4,7 @@
  * neon amber primary, JetBrains Mono for labels/headings, Inter for body.
  * Uses collapsible accordion items so each answer stays compact.
  */
+import { SiteFooter } from "@/components/legal/LegalLinks";
 import { useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, useNavigate } from "react-router-dom";
@@ -309,6 +310,7 @@ export default function FAQ({ hideBackButton = false }: { hideBackButton?: boole
           </div>
         </div>
       </main>
+      <SiteFooter />
     </>
   );
 }
