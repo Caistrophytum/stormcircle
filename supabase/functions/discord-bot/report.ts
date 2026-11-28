@@ -181,24 +181,45 @@ export function alertsField(report: LocationReport): string {
   return lines.join("\n").slice(0, 1024);
 }
 
-export type WRSTrend =
-  | "Rapidly stabilizing"
-  | "Stabilizing"
-  | "Staying the same"
-  | "Destabilizing"
-  | "Rapidly destabilizing";
+export const PEAK_SWING = 15;
 
-/** Trend from the six-hour average compared with the first hour, so one late spike cannot dominate. */
-export function wrsTrend(outlook: Array<WRSOutlookHour | null>): WRSTrend | null {
+/** Least-squares slope of the outlook scores, in points per hour. */
+export function wrsSlope(valid: WRSOutlookHour[]): number {
+  const n = valid.length;
+  const mx = valid.reduce((sum, h) => sum + h.offset, 0) / n;
+  const my = valid.reduce((sum, h) => sum + h.score, 0) / n;
+  let num = 0, den = 0;
+  for (const h of valid) {
+    num += (h.offset - mx) * (h.score - my);
+    den += (h.offset - mx) ** 2;
+  }
+  return den ? num / den : 0;
+}
+
+/**
+ * Peak or dip first (rise and fall of at least PEAK_SWING points around an inner hour),
+ * otherwise five steps from the per-hour slope: up to 2 steady, up to 4 normal, above 4 rapid.
+ */
+export function wrsTrend(outlook: Array<WRSOutlookHour | null>): string | null {
   const valid = outlook.filter((hour): hour is WRSOutlookHour => hour !== null);
   if (valid.length < 2) return null;
-  const average = valid.reduce((sum, hour) => sum + hour.score, 0) / valid.length;
-  const delta = average - valid[0].score;
-  if (delta <= -15) return "Rapidly stabilizing";
-  if (delta <= -5) return "Stabilizing";
-  if (delta < 5) return "Staying the same";
-  if (delta < 15) return "Destabilizing";
-  return "Rapidly destabilizing";
+  const first = valid[0].score, last = valid[valid.length - 1].score;
+  const inner = valid.slice(1, -1);
+  if (inner.length) {
+    const peak = inner.reduce((m, h) => (h.score > m.score ? h : m));
+    if (peak.score - first >= PEAK_SWING && peak.score - last >= PEAK_SWING) {
+      return `Destabilizing until +${peak.offset}h, then stabilizing`;
+    }
+    const dip = inner.reduce((m, h) => (h.score < m.score ? h : m));
+    if (first - dip.score >= PEAK_SWING && last - dip.score >= PEAK_SWING) {
+      return `Stabilizing until +${dip.offset}h, then destabilizing`;
+    }
+  }
+  const slope = wrsSlope(valid);
+  const size = Math.abs(slope);
+  if (size <= 2) return "Staying the same";
+  if (size <= 4) return slope > 0 ? "Destabilizing" : "Stabilizing";
+  return slope > 0 ? "Rapidly destabilizing" : "Rapidly stabilizing";
 }
 
 export function outlookField(outlook: Array<WRSOutlookHour | null>): string {

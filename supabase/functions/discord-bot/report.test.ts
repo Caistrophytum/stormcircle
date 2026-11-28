@@ -124,13 +124,15 @@ Deno.test("no matching warnings shows the green no-warning state", async () => {
 });
 
 const hrs = (scores: number[]) => scores.map((score, i) => ({ offset: i + 1, time: "", score }));
-Deno.test("WRS trend compares the six-hour average with the first hour", () => {
-  assertEquals(wrsTrend(hrs([0, 0, 0, 0, 9, 16])), "Staying the same");
-  assertEquals(wrsTrend(hrs([60, 50, 40, 30, 20, 10])), "Rapidly stabilizing");
-  assertEquals(wrsTrend(hrs([50, 45, 40, 40, 40, 40])), "Stabilizing");
-  assertEquals(wrsTrend(hrs([50, 52, 48, 51, 53, 50])), "Staying the same");
-  assertEquals(wrsTrend(hrs([20, 25, 30, 30, 30, 30])), "Destabilizing");
-  assertEquals(wrsTrend(hrs([0, 10, 20, 30, 40, 50])), "Rapidly destabilizing");
+Deno.test("WRS trend: peaks and dips, then per-hour slope bands", () => {
+  assertEquals(wrsTrend(hrs([0, 15, 36, 67, 13, 0])), "Destabilizing until +4h, then stabilizing");
+  assertEquals(wrsTrend(hrs([60, 40, 20, 40, 60, 60])), "Stabilizing until +3h, then destabilizing");
+  assertEquals(wrsTrend(hrs([10, 12, 14, 16, 18, 20])), "Staying the same"); // 2.0/h
+  assertEquals(wrsTrend(hrs([10, 13, 16, 19, 22, 25])), "Destabilizing"); // 3/h
+  assertEquals(wrsTrend(hrs([10, 14, 18, 22, 26, 30])), "Destabilizing"); // 4.0/h
+  assertEquals(wrsTrend(hrs([10, 15, 20, 25, 30, 35])), "Rapidly destabilizing"); // 5/h
+  assertEquals(wrsTrend(hrs([25, 22, 19, 16, 13, 10])), "Stabilizing");
+  assertEquals(wrsTrend(hrs([35, 30, 25, 20, 15, 10])), "Rapidly stabilizing");
   assertEquals(wrsTrend(hrs([20])), null);
 });
 
