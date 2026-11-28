@@ -18,3 +18,4 @@
 - Browser hometown coordinate caching retains only the current legacy city; remove it when profile city coordinates exist, preserving other weather, map and authentication caches.
 - Live WRS, the 24h forecast slider, notifications, and Discord share parsing and scoring under `supabase/functions/_shared/`; website files only re-export them, and the forecast fetch stays lazy until the first slider touch.
 - Discord interactions verify Ed25519 signatures before parsing, defer valid `/stormcircle` commands immediately, and use per-user throttling plus two-minute location caching so external weather work stays bounded.
+- The Discord bot reads warnings from the site's `active_alerts` store (bbox prefilter + point-in-polygon) so it covers every region the website covers without its own feed calls.

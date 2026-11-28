@@ -7,6 +7,10 @@ import {
   type CurrentWeatherData,
 } from "../_shared/weather.ts";
 import { wrsFromSounding, wrsRiskWord } from "../_shared/wrs.ts";
+import { pointInGeom, type Geom } from "../_shared/geo.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+export const OUTLOOK_HOURS = [1, 2, 3, 4, 5, 6];
 
 export interface ActiveAlert {
   id: string;
@@ -24,7 +28,7 @@ export interface WRSOutlookHour {
 export interface LocationReport {
   place: GeocodeResult;
   weather: CurrentWeatherData;
-  alerts: ActiveAlert[] | null;
+  alerts: ActiveAlert[];
   alertFetchFailed: boolean;
   outlook: Array<WRSOutlookHour | null>;
 }
@@ -43,66 +47,78 @@ function alertSeverity(value: unknown): ActiveAlert["severity"] {
     : "Unknown";
 }
 
-export async function fetchUsAlerts(
-  fetcher: Fetcher,
+export type AlertLookup = (lat: number, lon: number, now: Date) => Promise<ActiveAlert[]>;
+
+const SEVERITY_RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1, Unknown: 0 };
+
+/** Keeps only unexpired alerts whose polygon covers the point, most severe first. */
+export function matchAlerts(
+  rows: Array<{ alert_id: string; event: string | null; severity: string | null; expires_at: string | null; geometry: unknown }>,
   lat: number,
   lon: number,
-  now = new Date(),
-): Promise<ActiveAlert[]> {
-  const url = `https://api.weather.gov/alerts/active?point=${lat},${lon}`;
-  const json = await fetchJson(fetcher, url, {
-    headers: {
-      Accept: "application/geo+json",
-      "User-Agent": "StormCircle/1.0 (https://stormcircle.net)",
-    },
-  });
+  now: Date,
+): ActiveAlert[] {
   const byId = new Map<string, ActiveAlert>();
-  for (const feature of json?.features ?? []) {
-    const p = feature?.properties ?? {};
-    if (!p.event || (p.expires && new Date(p.expires).getTime() <= now.getTime())) continue;
-    const id = String(feature.id ?? p.id ?? `${p.event}:${p.expires ?? ""}`);
-    byId.set(id, {
-      id,
-      event: String(p.event),
-      severity: alertSeverity(p.severity),
-      expires: typeof p.expires === "string" ? p.expires : null,
+  for (const row of rows) {
+    if (!row.event) continue;
+    if (row.expires_at && new Date(row.expires_at).getTime() <= now.getTime()) continue;
+    if (!pointInGeom(lon, lat, row.geometry as Geom)) continue;
+    byId.set(row.alert_id, {
+      id: row.alert_id,
+      event: row.event,
+      severity: alertSeverity(row.severity),
+      expires: row.expires_at,
     });
   }
-  const rank = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1, Unknown: 0 };
-  return [...byId.values()].sort((a, b) => rank[b.severity] - rank[a.severity]);
+  return [...byId.values()].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
 }
+
+/** Reads the same warning store the website uses (NWS, MeteoAlarm and Israel). */
+export const siteAlertLookup: AlertLookup = async (lat, lon, now) => {
+  const url = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !key) throw new Error("Alert store unavailable");
+  const db = createClient(url, key, { auth: { persistSession: false } });
+  const { data, error } = await db
+    .from("active_alerts")
+    .select("alert_id, event, severity, expires_at, geometry")
+    .lte("bbox_min_lon", lon).gte("bbox_max_lon", lon)
+    .lte("bbox_min_lat", lat).gte("bbox_max_lat", lat)
+    .or(`expires_at.is.null,expires_at.gte.${now.toISOString()}`)
+    .limit(200);
+  if (error) throw new Error(error.message);
+  return matchAlerts(data ?? [], lat, lon, now);
+};
 
 /** Resolves a place, then loads current weather and WRS using the site model. */
 export async function loadLocationReport(
   location: string,
   fetcher: Fetcher = fetch,
   now = new Date(),
+  alertLookup: AlertLookup = siteAlertLookup,
 ): Promise<LocationReport | null> {
   const geocodeJson = await fetchJson(fetcher, geocodingUrl(location, 1));
   const place = geocodeResults(geocodeJson)[0];
   if (!place) return null;
 
-  const isUs = place.country_code?.toUpperCase() === "US";
   const [weatherJson, forecastJson, alertResult] = await Promise.all([
     fetchJson(fetcher, currentWeatherUrl(place.latitude, place.longitude)),
     fetchJson(fetcher, forecastSoundingUrl(place.latitude, place.longitude)),
-    isUs
-      ? fetchUsAlerts(fetcher, place.latitude, place.longitude, now)
-        .then((alerts) => ({ alerts, failed: false }))
-        .catch((error) => {
-          console.warn("[discord-bot] NWS alerts failed", String(error));
-          return { alerts: [] as ActiveAlert[], failed: true };
-        })
-      : Promise.resolve({ alerts: [] as ActiveAlert[], failed: false }),
+    alertLookup(place.latitude, place.longitude, now)
+      .then((alerts) => ({ alerts, failed: false }))
+      .catch((error) => {
+        console.warn("[discord-bot] alert lookup failed", String(error));
+        return { alerts: [] as ActiveAlert[], failed: true };
+      }),
   ]);
 
   const forecast = parseForecastSoundings(forecastJson, now);
   return {
     place,
     weather: parseCurrentWeather(weatherJson, undefined, now),
-    alerts: isUs ? alertResult.alerts : null,
+    alerts: alertResult.alerts,
     alertFetchFailed: alertResult.failed,
-    outlook: [1, 2, 3].map((offset) => {
+    outlook: OUTLOOK_HOURS.map((offset) => {
       const hour = forecast[offset];
       return hour
         ? { offset, time: hour.time, score: wrsFromSounding(hour.sounding) }
@@ -158,18 +174,39 @@ export function currentConditionsField(weather: CurrentWeatherData): string {
 }
 
 export function alertsField(report: LocationReport): string {
-  if (report.alerts == null) return "No alert feed available for this region";
   if (report.alertFetchFailed) return "Active alerts are temporarily unavailable.";
-  if (!report.alerts.length) return "No active NWS alerts for this location.";
+  if (!report.alerts.length) return "No active warnings for this location.";
   const lines = report.alerts.slice(0, 5).map((alert) => `• **${alert.event}** (${alert.severity})`);
   if (report.alerts.length > 5) lines.push(`• Plus ${report.alerts.length - 5} more active alerts`);
   return lines.join("\n").slice(0, 1024);
 }
 
+export type WRSTrend =
+  | "Rapidly stabilizing"
+  | "Stabilizing"
+  | "Staying the same"
+  | "Destabilizing"
+  | "Rapidly destabilizing";
+
+/** Trend from the change between the first and last available outlook hours. */
+export function wrsTrend(outlook: Array<WRSOutlookHour | null>): WRSTrend | null {
+  const valid = outlook.filter((hour): hour is WRSOutlookHour => hour !== null);
+  if (valid.length < 2) return null;
+  const delta = valid[valid.length - 1].score - valid[0].score;
+  if (delta <= -15) return "Rapidly stabilizing";
+  if (delta <= -5) return "Stabilizing";
+  if (delta < 5) return "Staying the same";
+  if (delta < 15) return "Destabilizing";
+  return "Rapidly destabilizing";
+}
+
 export function outlookField(outlook: Array<WRSOutlookHour | null>): string {
-  return outlook.map((hour, index) => hour
+  const lines = outlook.map((hour, index) => hour
     ? `**+${hour.offset}h:** ${hour.score}/100 (${wrsRiskWord(hour.score)})`
-    : `**+${index + 1}h:** unavailable`).join("\n");
+    : `**+${OUTLOOK_HOURS[index] ?? index + 1}h:** unavailable`);
+  const trend = wrsTrend(outlook);
+  if (trend) lines.push(`**Trend:** ${trend}`);
+  return lines.join("\n");
 }
 
 export function plainLanguageSummary(report: LocationReport): string {
@@ -178,20 +215,18 @@ export function plainLanguageSummary(report: LocationReport): string {
     : `It is ${Math.round(report.weather.temperatureC)}°C with ${weatherWord(report.weather.weatherCode)}`;
   const top = report.alerts?.length ? mostSevere(report.alerts) : null;
   const alertSentence = top
-    ? `A ${top.severity.toLowerCase()} weather alert is active.`
-    : report.alerts == null
-    ? "No regional alert feed is available."
+    ? `${top.event} is in effect.`
     : report.alertFetchFailed
-    ? "Active alerts are temporarily unavailable."
-    : "No weather alerts are active.";
+    ? "Warnings are temporarily unavailable."
+    : "No weather warnings are active.";
   const valid = report.outlook.filter((hour): hour is WRSOutlookHour => hour !== null);
-  let outlookSentence = "The three-hour storm outlook is unavailable.";
+  let outlookSentence = "The six-hour Weather Risk Score is unavailable.";
   if (valid.length) {
     const first = wrsRiskWord(valid[0].score).toLowerCase();
     const last = wrsRiskWord(valid[valid.length - 1].score).toLowerCase();
     outlookSentence = first === last
-      ? `Storm potential stays ${first} over the next three hours.`
-      : `Storm potential changes from ${first} to ${last} over the next three hours.`;
+      ? `Weather Risk Score stays ${first} over the next six hours.`
+      : `Weather Risk Score goes from ${first} to ${last} over the next six hours.`;
   }
   const summary = `${temp}. ${alertSentence} ${outlookSentence}`;
   return summary.length <= 260 ? summary : `${summary.slice(0, 257).trimEnd()}...`;
@@ -216,8 +251,9 @@ export function buildDiscordPayload(report: LocationReport) {
       fields: [
         { name: "Current conditions", value: currentConditionsField(report.weather).slice(0, 1024) },
         { name: "Active warnings", value: alertsField(report) },
-        { name: "Weather Risk Score · next 3 hours", value: outlookField(report.outlook).slice(0, 1024) },
+        { name: "Weather Risk Score (WRS) · next 6 hours", value: outlookField(report.outlook).slice(0, 1024) },
       ],
+      url: "https://stormcircle.net/",
       footer: { text: "StormCircle.net" },
       timestamp: new Date().toISOString(),
     }],
@@ -228,6 +264,11 @@ export function buildDiscordPayload(report: LocationReport) {
         style: 5,
         label: "Open this location in StormCircle",
         url: stormCircleLocationUrl(report.place),
+      }, {
+        type: 2,
+        style: 5,
+        label: "Visit StormCircle.net",
+        url: "https://stormcircle.net/",
       }],
     }],
   };

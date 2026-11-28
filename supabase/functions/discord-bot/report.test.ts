@@ -4,6 +4,8 @@ import {
   alertsField,
   buildDiscordPayload,
   loadLocationReport,
+  matchAlerts,
+  wrsTrend,
   plainLanguageSummary,
   stormCircleLocationUrl,
 } from "./report.ts";
@@ -88,32 +90,47 @@ function mockFetcher(countryCode: string, nwsCalls?: { count: number }): typeof 
   }) as typeof fetch;
 }
 
-Deno.test("US report uses NWS severity and exact shared WRS forecast hours", async () => {
-  const nwsCalls = { count: 0 };
-  const report = await loadLocationReport("Austin", mockFetcher("US", nwsCalls), NOW);
-  assert(report);
-  assertEquals(nwsCalls.count, 1);
-  assertEquals(report.alerts?.[0].event, "Tornado Warning");
-  const expected = parseForecastSoundings(forecastJson(), NOW);
-  assertEquals(report.outlook.map((hour) => hour?.score), [1, 2, 3].map((i) => wrsFromSounding(expected[i].sounding)));
+const GEOM = { type: "Polygon", coordinates: [[[34, 32], [36, 32], [36, 33], [34, 33], [34, 32]]] };
+const ROWS = [
+  { alert_id: "minor", event: "Wind Advisory", severity: "Minor", expires_at: "2026-11-28T20:00:00Z", geometry: GEOM },
+  { alert_id: "extreme", event: "Tornado Warning", severity: "Extreme", expires_at: "2026-11-28T18:00:00Z", geometry: GEOM },
+  { alert_id: "expired", event: "Old Warning", severity: "Severe", expires_at: "2026-11-28T17:00:00Z", geometry: GEOM },
+  { alert_id: "elsewhere", event: "Far Warning", severity: "Severe", expires_at: null, geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } },
+];
+const lookup = (lat: number, lon: number, now: Date) => Promise.resolve(matchAlerts(ROWS, lat, lon, now));
 
+Deno.test("any region uses the site warning store, sorted by severity, six WRS hours", async () => {
+  const report = await loadLocationReport("Haifa", mockFetcher("IL"), NOW, lookup);
+  assert(report);
+  assertEquals(report.alerts?.map((a) => a.event), ["Tornado Warning", "Wind Advisory"]);
+  assertEquals(report.outlook.length, 6);
+  const expected = parseForecastSoundings(forecastJson(), NOW);
+  assertEquals(report.outlook.slice(0, 3).map((hour) => hour?.score), [1, 2, 3].map((i) => wrsFromSounding(expected[i].sounding)));
   const payload = buildDiscordPayload(report);
-  assertEquals(payload.embeds[0].title, "Austin, United States");
   assertEquals(payload.embeds[0].color, ALERT_COLORS.Extreme);
   assertEquals(payload.embeds[0].footer.text, "StormCircle.net");
+  assertEquals(payload.components[0].components[1].url, "https://stormcircle.net/");
   assert(plainLanguageSummary(report).length <= 260);
-  assert(!plainLanguageSummary(report).includes("WRS"));
+  assert(plainLanguageSummary(report).includes("Weather Risk Score"));
+  assert(!plainLanguageSummary(report).toLowerCase().includes("storm potential"));
   assert(stormCircleLocationUrl(report.place).includes("lat=32.5"));
 });
 
-Deno.test("non-US report uses the requested no-feed wording and skips NWS", async () => {
-  const nwsCalls = { count: 0 };
-  const report = await loadLocationReport("Haifa", mockFetcher("IL", nwsCalls), NOW);
+Deno.test("no matching warnings shows the green no-warning state", async () => {
+  const report = await loadLocationReport("Haifa", mockFetcher("IL"), NOW, () => Promise.resolve([]));
   assert(report);
-  assertEquals(nwsCalls.count, 0);
-  assertEquals(report.alerts, null);
-  assertEquals(alertsField(report), "No alert feed available for this region");
+  assertEquals(alertsField(report), "No active warnings for this location.");
   assertEquals(buildDiscordPayload(report).embeds[0].color, 0x57f287);
+});
+
+const hrs = (scores: number[]) => scores.map((score, i) => ({ offset: i + 1, time: "", score }));
+Deno.test("WRS trend uses five-way scale", () => {
+  assertEquals(wrsTrend(hrs([50, 48, 30])), "Rapidly stabilizing");
+  assertEquals(wrsTrend(hrs([50, 44])), "Stabilizing");
+  assertEquals(wrsTrend(hrs([50, 53])), "Staying the same");
+  assertEquals(wrsTrend(hrs([50, 58])), "Destabilizing");
+  assertEquals(wrsTrend(hrs([20, 40])), "Rapidly destabilizing");
+  assertEquals(wrsTrend(hrs([20])), null);
 });
 
 Deno.test("unknown locations return null for a friendly follow-up", async () => {
