@@ -66,35 +66,37 @@ const RadarOverlayLayer = forwardRef<unknown, RadarOverlayLayerProps>(function R
   _ref,
 ) {
   const map = useMap();
-  // Use the shared 60s refresh clock so radar tile cache-busts fire in
-  // lockstep with warnings, current conditions, and other 1-min sources.
-  const cacheBust = useRefreshTick();
+  // Shared 60s clock: only used to re-evaluate the version below; tiles are
+  // re-downloaded only when the radar image actually changes.
+  const tick = useRefreshTick();
   const layerRef = useRef<L.TileLayer | null>(null);
-  // Keep latest onTileRequest in a ref so we never re-create the tile layer
-  // just because the parent passes a new function identity.
+  const liveLayers = useRef<Set<L.TileLayer>>(new Set());
   const onTileRequestRef = useRef(onTileRequest);
   useEffect(() => { onTileRequestRef.current = onTileRequest; }, [onTileRequest]);
 
-  // Create the radar layer once tileUrl becomes available, then keep it
-  // alive across URL/cacheBust changes (those flow through the setUrl
-  // effect below). We depend on `hasTileUrl` (boolean) - not `tileUrl`
-  // itself - so swapping product/station doesn't tear the layer down.
-  const hasTileUrl = !!tileUrl;
-  useEffect(() => {
-    if (!hasTileUrl) return;
-    // tileUrl is guaranteed non-null here.
-    const initialUrl = tileUrl! + (tileUrl!.includes("?") ? "&" : "?") + "_t=" + Date.now();
+  // EU frames carry their scan timestamp in the URL, so the URL itself is the
+  // version. NEXRAD tiles use a fixed URL that IEM refreshes about every 5
+  // minutes, so bust in 5-minute buckets instead of every minute.
+  const version = euMode ? "" : String(Math.floor(Date.now() / 300_000));
+  void tick;
+  const fullUrl = tileUrl
+    ? version
+      ? tileUrl + (tileUrl.includes("?") ? "&" : "?") + "_t=" + version
+      : tileUrl
+    : null;
 
-    const radarLayer = L.tileLayer(initialUrl, {
-      opacity: 0.7,
+  // Double-buffered swap: build the new frame as a hidden layer, show it only
+  // once its tiles have loaded, then drop the old one. A stalled update keeps
+  // the previous frame visible instead of leaving blank tiles.
+  useEffect(() => {
+    if (!fullUrl) return;
+    const layer = L.tileLayer(fullUrl, {
+      opacity: 0,
       tms: false,
       detectRetina: false,
       minZoom: 1,
-      // EU composite (RainViewer) natively tops out at z7; beyond ~z12 the
-      // upscaled tile becomes a faint blur that visually "vanishes" into the
-      // dark basemap. Cap the EU layer at 12 (RainViewer's own reference
-      // value) so the imagery stays legible at every zoom instead of fading
-      // out. NEXRAD keeps its full 0-20 range.
+      // EU composite (RainViewer) natively tops out at z7; cap at 12 so the
+      // upscaled imagery stays legible. NEXRAD keeps its full range.
       maxZoom: euMode ? 12 : 20,
       ...(euMode ? { maxNativeZoom: 7 } : {}),
       zIndex: 650,
@@ -106,31 +108,53 @@ const RadarOverlayLayer = forwardRef<unknown, RadarOverlayLayerProps>(function R
       keepBuffer: 1,
     });
 
-    radarLayer.on("tileloadstart", (e: L.TileEvent) => {
-      const src = (e.tile as HTMLImageElement).src;
-      onTileRequestRef.current?.(src);
+    layer.on("tileloadstart", (e: L.TileEvent) => {
+      onTileRequestRef.current?.((e.tile as HTMLImageElement).src);
     });
-    radarLayer.on("tileerror", (e: L.TileErrorEvent) => {
-      console.error("[Radar] tile error:", (e.tile as HTMLImageElement).src);
+    // Retry a failed tile once after a short pause (no retry storms).
+    layer.on("tileerror", (e: L.TileErrorEvent) => {
+      const img = e.tile as HTMLImageElement;
+      if (img.dataset.retried) return;
+      img.dataset.retried = "1";
+      const src = img.src;
+      window.setTimeout(() => {
+        if (map.hasLayer(layer)) img.src = src + (src.includes("?") ? "&" : "?") + "r=1";
+      }, 3000);
     });
 
-    radarLayer.addTo(map);
-    radarLayer.bringToFront();
-    layerRef.current = radarLayer;
+    const previous = layerRef.current;
+    let shown = false;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      layer.setOpacity(0.7);
+      // Drop every older radar frame still on the map.
+      for (const old of liveLayers.current) {
+        if (old !== layer) map.removeLayer(old);
+      }
+      liveLayers.current = new Set([layer]);
+    };
+    liveLayers.current.add(layer);
+    layer.once("load", show);
+    // If some tiles never arrive, still switch after 20s so the map keeps up.
+    const fallback = window.setTimeout(show, previous ? 20_000 : 0);
+
+    layer.addTo(map);
+    layer.bringToFront();
+    layerRef.current = layer;
 
     return () => {
-      map.removeLayer(radarLayer);
-      layerRef.current = null;
+      window.clearTimeout(fallback);
+      layer.off("load", show);
+      // Kept on the map until the next frame has loaded (see show()).
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, hasTileUrl, euMode]);
+  }, [map, fullUrl, euMode]);
 
-  // Push tileUrl + cacheBust changes via setUrl without recreating the layer.
-  useEffect(() => {
-    if (!layerRef.current || !tileUrl) return;
-    const bustedUrl = tileUrl + (tileUrl.includes("?") ? "&" : "?") + "_t=" + cacheBust;
-    layerRef.current.setUrl(bustedUrl, false);
-  }, [cacheBust, tileUrl]);
+  useEffect(() => () => {
+    for (const old of liveLayers.current) map.removeLayer(old);
+    liveLayers.current.clear();
+    layerRef.current = null;
+  }, [map]);
 
   return null;
 });
