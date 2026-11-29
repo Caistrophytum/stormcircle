@@ -763,6 +763,7 @@ Deno.serve(async (req) => {
               vapid,
             );
             if (r.expired) await supabase.from("push_subscriptions").delete().eq("id", s.id);
+            else if (!r.ok) console.error(`[notify-dispatch] push rejected [${r.status}] ${new URL(s.endpoint).host}`);
           } catch (e) {
             console.error("[notify-dispatch] push failed", String(e));
           }

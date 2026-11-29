@@ -48,7 +48,23 @@ export function usePushRegistration() {
     void navigator.serviceWorker
       .getRegistration(SW_URL)
       .then((reg) => reg?.pushManager.getSubscription())
-      .then((sub) => setSubscribed(!!sub))
+      .then(async (sub) => {
+        setSubscribed(!!sub);
+        // Re-sync on every visit so the server keeps a fresh endpoint and
+        // last_seen_at; otherwise maintenance prunes it or a rotated
+        // browser endpoint silently stops receiving pushes.
+        if (!sub || Notification.permission !== "granted") return;
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) return;
+        await supabase.functions.invoke("push-subscribe", {
+          body: {
+            action: "subscribe",
+            endpoint: sub.endpoint,
+            p256dh: keyToB64(sub, "p256dh"),
+            auth: keyToB64(sub, "auth"),
+          },
+        });
+      })
       .catch(() => setSubscribed(false));
   }, [supported]);
 
