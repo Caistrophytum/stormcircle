@@ -37,7 +37,8 @@ import { computeWRS } from "@/lib/wrs";
 const BOT_USER_ID = "00000000-0000-0000-0000-000000000000";
 const HURRICANE_BOT_ID = "00000000-0000-0000-0000-000000000001";
 const FIRE_BOT_ID = "00000000-0000-0000-0000-000000000002";
-const BOT_USER_IDS = [BOT_USER_ID, HURRICANE_BOT_ID, FIRE_BOT_ID];
+const CLIMATE_BOT_ID = "00000000-0000-0000-0000-000000000003";
+const BOT_USER_IDS = [BOT_USER_ID, HURRICANE_BOT_ID, FIRE_BOT_ID, CLIMATE_BOT_ID];
 
 const RISK_TEXT: Record<SPCRiskLevel, string> = {
   NONE: "No Severe Risk",
@@ -322,7 +323,8 @@ export default function MobileMain() {
   const sounding = wrsOffset > 0 ? (wrsHour?.sounding ?? { ...liveSounding, loading: true }) : liveSounding;
   const unitSystem = useUnitSystem();
   const warningPolygons = useWarningPolygons();
-  const botLatest = useBotMessagesLatest([BOT_USER_ID, HURRICANE_BOT_ID, FIRE_BOT_ID]);
+  const botLatest = useBotMessagesLatest([CLIMATE_BOT_ID, BOT_USER_ID, HURRICANE_BOT_ID, FIRE_BOT_ID]);
+  const climateMsg = botLatest[CLIMATE_BOT_ID];
   const botMsg = botLatest[BOT_USER_ID];
   const hurricaneMsg = botLatest[HURRICANE_BOT_ID];
   const fireMsg = botLatest[FIRE_BOT_ID];
@@ -595,6 +597,18 @@ export default function MobileMain() {
         coords={warningCoords}
         cityLabel={profile?.location ?? null}
       />
+
+      {/* 3a. Climate bot - first bot, collapsible */}
+      {climateMsg && (
+        <SystemMessageCard
+          message={{
+            id: climateMsg.id, user_id: CLIMATE_BOT_ID, username: "Climate Bot", badge: "System",
+            content: climateMsg.content, created_at: climateMsg.created_at,
+          } satisfies RawMessage}
+          expandedKey={expandedKey}
+          toggle={toggleKey}
+        />
+      )}
 
       {/* 3. SPC bot message - interactive (expandable per-risk dropdowns) */}
       {botMsg ? (

@@ -156,19 +156,6 @@ function advisoryMsg(s: NormStorm, isNew: boolean, headline: string | null, othe
 
 
 
-async function buildEnsoLine(supabase: any): Promise<string | null> {
-  const { data } = await supabase.from("enso_state").select("*").eq("id", 1).maybeSingle();
-  if (!data || typeof data.oni !== "number") return null;
-  const sign = data.oni > 0 ? "+" : "";
-  const region = data.region ?? "ONI";
-  const season = String(data.season ?? "").trim();
-  const year = String(data.year ?? "").trim();
-  const period = (data.source === "weekly" || data.source === "daily")
-    ? season
-    : (season.includes(year) ? season : `${season} ${year}`.trim());
-  return `ENSO: ${data.phase} (${data.lean}, ${region} ${sign}${Number(data.oni).toFixed(2)} °C, ${period})`;
-}
-
 async function postBot(supabase: any, content: string) {
   const { error } = await supabase.from("messages").insert({
     user_id: HURRICANE_BOT_ID, username: "Hurricane Bot", badge: "System", content,
@@ -285,26 +272,24 @@ Deno.serve(async (req) => {
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     const shouldRepost = !statusRow ||
       (Date.now() - new Date(statusRow.created_at).getTime() > 6 * 60 * 60 * 1000) ||
-      !statusRow.content.includes("ENSO:") ||
-      !(statusRow.content.includes("Niño 3.4") || statusRow.content.includes("week of"));
+      statusRow.content.includes("ENSO:");
 
     if (shouldRepost) {
       if (statusRow) await supabase.from("messages").delete().eq("id", statusRow.id);
       const season = isSeasonActive();
-      const ensoLine = await buildEnsoLine(supabase);
       const lastAdvisory = storms.length > 0
         ? new Date(Math.max(...storms.map((s) => new Date(s.last_update).getTime()))) : null;
       let body: string;
       if (!season.active && storms.length === 0) {
         body = [`🌀 HURRICANE SEASON STATUS`, ``,
           `No active hurricane seasons at this time.`, `No active tropical cyclones.`,
-          ensoLine ?? ``, STATUS_MARKER].filter(Boolean).join("\n");
+          STATUS_MARKER].filter(Boolean).join("\n");
       } else {
         body = [`🌀 HURRICANE SEASON STATUS`, ``,
           `${season.basin} season is ${season.active ? "ACTIVE" : "INACTIVE"}.`,
           `Current active storms: ${storms.length}`,
           lastAdvisory ? `Last advisory: ${fmtAdv(lastAdvisory)}` : `Last advisory: -`,
-          ensoLine ?? ``, STATUS_MARKER].filter(Boolean).join("\n");
+          STATUS_MARKER].filter(Boolean).join("\n");
       }
       await postBot(supabase, body);
     }

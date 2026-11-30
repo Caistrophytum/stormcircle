@@ -3,7 +3,7 @@
  * Clicking a button opens a FloatingWindow with that bot's latest messages.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Zap, Flame, Wind } from "lucide-react";
+import { Bot, Zap, Flame, Wind, Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { RawMessage } from "@/lib/reportGrouping";
 import { SystemMessageCard } from "@/components/SystemMessageCard";
@@ -11,6 +11,7 @@ import FloatingWindow from "@/components/desktop/FloatingWindow";
 import { useMiniWindow, openMiniWindow, closeMiniWindow } from "@/components/desktop/miniWindowStore";
 
 const KNOWN_BOTS: Record<string, { label: string; accent: string; Icon: typeof Bot }> = {
+  "00000000-0000-0000-0000-000000000003": { label: "Climate Bot", accent: "16,185,129", Icon: Globe },
   "00000000-0000-0000-0000-000000000000": { label: "Convective Weather Bot", accent: "255,165,0", Icon: Zap },
   "00000000-0000-0000-0000-000000000001": { label: "Hurricane Weather Bot", accent: "0,170,255", Icon: Wind },
   "00000000-0000-0000-0000-000000000002": { label: "Fire Weather Bot", accent: "255,107,26", Icon: Flame },

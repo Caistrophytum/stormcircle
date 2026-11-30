@@ -22,3 +22,4 @@
 - Discord location queries accept comma hints (state, US abbreviation, county, country) matched against up to 50 same-name geocoder results, because the geocoder searches names only.
 - Legal pages share `LegalPage`; content pages render `SiteFooter`, and the full-screen desktop/mobile decks overlay `LegalLinks`, so Terms/Privacy stay reachable everywhere without a layout route.
 - Generate the early static HTML CSP from `security-policy.ts` in Vite, with production script hashes and development-only refresh exceptions, because hosting cannot set custom security headers.
+- The Climate Bot card is posted by `enso-poll` (daily) from ERA5 anomalies plus a fixed +0.88 °C offset to the 1850-1900 baseline, with its data in a JSON marker in the message; the Hurricane Bot no longer carries ENSO, so one daily job covers both climate readings.

@@ -1,8 +1,39 @@
 // enso-poll: scheduled refresh of the latest ENSO state.
-// Writes to enso_state. The Hurricane Bot reads this row for its season-status card.
+// Writes to enso_state and posts the daily Climate Bot card (ENSO + ERA5 deviations).
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DAILY_URL, parseDailyN34 } from "./daily.ts";
+import { ERA5_URL, CLIMATE_MARKER_PREFIX, buildClimateMessage, computeDeviations, parseEra5Csv, type ClimatePayload } from "./climate.ts";
+
+const CLIMATE_BOT_ID = "00000000-0000-0000-0000-000000000003";
+
+// Climate Bot: one card, replaced on each run. If ERA5 is unreachable the
+// previous card's temperature values are kept and only ENSO is refreshed.
+async function postClimate(supabase: any, enso: any) {
+  const { data: prev } = await supabase.from("messages").select("id, content")
+    .eq("user_id", CLIMATE_BOT_ID).order("created_at", { ascending: false }).limit(5);
+  let temps: Omit<ClimatePayload, "baseline" | "enso"> | null = null;
+  try {
+    const res = await fetch(ERA5_URL, { headers: { "User-Agent": "StormCircle/1.0" }, signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`era5 ${res.status}`);
+    temps = computeDeviations(parseEra5Csv(await res.text()));
+  } catch (e) {
+    console.warn("[enso-poll] ERA5 failed, keeping last values:", e);
+    const raw = prev?.[0]?.content?.split(CLIMATE_MARKER_PREFIX)[1]?.split("-->")[0];
+    if (raw) { try { const old = JSON.parse(raw); temps = { daily: old.daily, month: old.month, year: old.year }; } catch { /* ignore */ } }
+  }
+  if (!temps) return;
+  const payload: ClimatePayload = {
+    baseline: "1850-1900", ...temps,
+    enso: enso ? { phase: enso.phase, lean: enso.lean, value: Number(enso.oni), label: enso.season } : null,
+  };
+  const { error } = await supabase.from("messages").insert({
+    user_id: CLIMATE_BOT_ID, username: "Climate Bot", badge: "System", content: buildClimateMessage(payload),
+  });
+  if (error) { console.warn("[enso-poll] climate insert failed:", error); return; }
+  const oldIds = (prev ?? []).map((m: any) => m.id);
+  if (oldIds.length) await supabase.from("messages").delete().in("id", oldIds);
+}
 
 // Primary: daily OISST Niño 3.4 (see daily.ts). Fallback 0: CPC weekly OISSTv2 Niño-region SSTs (baseline 1991-2020). Rows:
 //   DDMMMYYYY  N1+2 SST ANOM  N3 SST ANOM  N3.4 SST ANOM  N4 SST ANOM
@@ -121,6 +152,7 @@ Deno.serve(async (req) => {
       ...payload, last_run_at: new Date().toISOString(), last_error: null,
       updated_at: new Date().toISOString(),
     }).eq("id", 1);
+    try { await postClimate(supabase, payload); } catch (e) { console.error("[enso-poll] climate", e); }
     return new Response(JSON.stringify({ ok: true, ...payload }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

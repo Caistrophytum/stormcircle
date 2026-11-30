@@ -1,3 +1,4 @@
+import { useState } from "react";
 /**
  * SystemMessageCard - renders an automated bot message (badge "System").
  *
@@ -127,6 +128,59 @@ function fireHazardStyle(sev: FireHazard["severity"]) {
   return { fg: "#FFD700", bg: "rgba(255,215,0,0.08)", border: "rgba(255,215,0,0.35)" };
 }
 
+// ─── Climate Bot ───────────────────────────────────────────────────────────
+const CLIMATE_OPEN_KEY = "stormcircle.climateCardOpen";
+function fmtDev(v: number) { return `${v >= 0 ? "+" : ""}${v.toFixed(2)} °C`; }
+function parseClimate(content: string): any | null {
+  const raw = content.split("<!--climate:")[1]?.split("-->")[0];
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+function ClimateCard({ message }: { message: RawMessage }) {
+  const p = parseClimate(message.content);
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(CLIMATE_OPEN_KEY) === "1"; } catch { return false; }
+  });
+  const toggleOpen = () => setOpen((o) => {
+    try { localStorage.setItem(CLIMATE_OPEN_KEY, o ? "0" : "1"); } catch { /* ignore */ }
+    return !o;
+  });
+  const rows: [string, string][] = p ? [
+    ...(p.enso ? [[`ENSO (daily Niño 3.4)`, `${p.enso.phase} ${fmtDev(p.enso.value)} · ${p.enso.label}`] as [string, string]] : []),
+    [`Daily deviation`, `${fmtDev(p.daily.value)} · ${p.daily.date}${p.daily.preliminary ? " (preliminary)" : ""}`],
+    [`This month (${p.month.label})`, fmtDev(p.month.value)],
+    [`This year (${p.year.label})`, fmtDev(p.year.value)],
+  ] : [];
+  return (
+    <div className="rounded border px-3 py-2 font-mono text-[11px]"
+      style={{ background: "rgba(16, 185, 129, 0.08)", borderColor: "rgba(16, 185, 129, 0.35)", color: "#6ee7b7" }}>
+      <button type="button" onClick={toggleOpen} aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 text-left">
+        <span className="text-[9px] uppercase tracking-wide font-bold" style={{ color: "#10b981" }}>
+          🌍 Climate Bot · System
+        </span>
+        <span className="text-[9px] opacity-70">{open ? "▾" : "▸"}</span>
+      </button>
+      {p ? (
+        <p className="mt-1">This Month's/Year's Deviation: {fmtDev(p.month.value)} / {fmtDev(p.year.value)}</p>
+      ) : (
+        <p className="mt-1 whitespace-pre-line">{message.content.replace(/<!--[\s\S]*?-->/g, "").trim()}</p>
+      )}
+      {open && p && (
+        <div className="mt-1.5 space-y-0.5 border-t pt-1.5" style={{ borderColor: "rgba(16,185,129,0.3)" }}>
+          {rows.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-2 text-[10px]">
+              <span className="opacity-70">{k}</span><span>{v}</span>
+            </div>
+          ))}
+          <p className="text-[9px] opacity-60 pt-1">vs pre-industrial 1850-1900 · ERA5 (Copernicus), OISST (NOAA)</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SystemMessageCard({
   message,
   expandedKey,
@@ -136,6 +190,7 @@ export function SystemMessageCard({
   expandedKey: Set<string>;
   toggle: (id: string) => void;
 }) {
+  if (message.username === "Climate Bot") return <ClimateCard message={message} />;
   const isHurricane = message.username === "Hurricane Bot";
   const isFire = message.username === "Fire Weather Bot";
   const payload = isHurricane || isFire ? null : parseSPCPayload(message.content);
