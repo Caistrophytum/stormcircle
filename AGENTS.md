@@ -21,3 +21,4 @@
 - The Discord bot reads warnings from the site's `active_alerts` store (bbox prefilter + point-in-polygon) so it covers every region the website covers without its own feed calls.
 - Discord location queries accept comma hints (state, US abbreviation, county, country) matched against up to 50 same-name geocoder results, because the geocoder searches names only.
 - Legal pages share `LegalPage`; content pages render `SiteFooter`, and the full-screen desktop/mobile decks overlay `LegalLinks`, so Terms/Privacy stay reachable everywhere without a layout route.
+- Generate the early static HTML CSP from `security-policy.ts` in Vite, with production script hashes and development-only refresh exceptions, because hosting cannot set custom security headers.
