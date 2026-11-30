@@ -137,6 +137,23 @@ function parseClimate(content: string): any | null {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+/** One compact date note for the handle, e.g. "Nov. 28-29, Preliminary". */
+function climateDateLabel(p: any): string {
+  const days: { m: number; d: number }[] = [];
+  const [, dm, dd] = String(p.daily?.date ?? "").split("-").map(Number);
+  if (dm && dd) days.push({ m: dm - 1, d: dd });
+  const em = /(\d{1,2}) ([A-Z][a-z]{2})/.exec(p.enso?.label ?? "");
+  if (em) days.push({ m: MON.indexOf(em[2]), d: Number(em[1]) });
+  days.sort((a, b) => a.m - b.m || a.d - b.d);
+  const prelim = p.daily?.preliminary || /prelim/i.test(p.enso?.label ?? "");
+  if (!days.length) return prelim ? "Preliminary" : "";
+  const a = days[0], b = days[days.length - 1];
+  const range = a.m === b.m && a.d === b.d ? `${MON[a.m]}. ${a.d}`
+    : a.m === b.m ? `${MON[a.m]}. ${a.d}-${b.d}` : `${MON[a.m]}. ${a.d}-${MON[b.m]}. ${b.d}`;
+  return prelim ? `${range}, Preliminary` : range;
+}
+
 function ClimateCard({ message }: { message: RawMessage }) {
   const p = parseClimate(message.content);
   const [open, setOpen] = useState(() => {
@@ -147,8 +164,8 @@ function ClimateCard({ message }: { message: RawMessage }) {
     return !o;
   });
   const rows: [string, string][] = p ? [
-    ...(p.enso ? [[`ENSO (daily Niño 3.4)`, `${p.enso.phase} ${fmtDev(p.enso.value)} · ${p.enso.label}`] as [string, string]] : []),
-    [`Daily deviation`, `${fmtDev(p.daily.value)} · ${p.daily.date}${p.daily.preliminary ? " (preliminary)" : ""}`],
+    ...(p.enso ? [[`ENSO (daily Niño 3.4)`, `${p.enso.phase} ${fmtDev(p.enso.value)}`] as [string, string]] : []),
+    [`Daily deviation`, fmtDev(p.daily.value)],
     [`This month (${p.month.label})`, fmtDev(p.month.value)],
     [`This year (${p.year.label})`, fmtDev(p.year.value)],
   ] : [];
@@ -160,7 +177,10 @@ function ClimateCard({ message }: { message: RawMessage }) {
         <span className="text-[9px] uppercase tracking-wide font-bold" style={{ color: "#10b981" }}>
           🌍 Climate Bot · System
         </span>
-        <span className="text-[9px] opacity-70">{open ? "▾" : "▸"}</span>
+        <span className="flex items-center gap-1.5 text-[9px] opacity-70">
+          {p && <span>{climateDateLabel(p)}</span>}
+          <span>{open ? "▾" : "▸"}</span>
+        </span>
       </button>
       {p ? (
         <p className="mt-1">This Month's/Year's Deviation: {fmtDev(p.month.value)} / {fmtDev(p.year.value)}</p>
