@@ -163,7 +163,7 @@ async function buildEnsoLine(supabase: any): Promise<string | null> {
   const region = data.region ?? "ONI";
   const season = String(data.season ?? "").trim();
   const year = String(data.year ?? "").trim();
-  const period = data.source === "weekly"
+  const period = (data.source === "weekly" || data.source === "daily")
     ? season
     : (season.includes(year) ? season : `${season} ${year}`.trim());
   return `ENSO: ${data.phase} (${data.lean}, ${region} ${sign}${Number(data.oni).toFixed(2)} °C, ${period})`;

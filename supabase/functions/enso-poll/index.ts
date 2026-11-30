@@ -2,8 +2,9 @@
 // Writes to enso_state. The Hurricane Bot reads this row for its season-status card.
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { DAILY_URL, parseDailyN34 } from "./daily.ts";
 
-// Primary: CPC weekly OISSTv2 Niño-region SSTs (baseline 1991-2020). Rows:
+// Primary: daily OISST Niño 3.4 (see daily.ts). Fallback 0: CPC weekly OISSTv2 Niño-region SSTs (baseline 1991-2020). Rows:
 //   DDMMMYYYY  N1+2 SST ANOM  N3 SST ANOM  N3.4 SST ANOM  N4 SST ANOM
 // This is the most recent ENSO observation CPC publishes (updated Mondays).
 const WEEKLY_URL = "https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for";
@@ -49,6 +50,14 @@ async function fetchWeeklyN34() {
   };
 }
 
+
+async function fetchDailyN34() {
+  const res = await fetch(DAILY_URL, { headers: { "User-Agent": "Mozilla/5.0 (compatible; StratoOps/1.0)" }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`daily ${res.status}`);
+  const { anom, label, year } = parseDailyN34(await res.json());
+  const { phase, lean } = classify(anom);
+  return { source: "daily", region: "Niño 3.4", oni: anom, phase, lean, season: label, year };
+}
 
 async function fetchMonthlyN34() {
   const res = await fetch(MONTHLY_URL, { headers: { "User-Agent": "StratoOps/1.0" } });
@@ -98,11 +107,15 @@ Deno.serve(async (req) => {
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, SERVICE_KEY);
   try {
     let payload;
+    try { payload = await fetchDailyN34(); }
+    catch (e0) {
+    console.warn("[enso-poll] daily failed, falling back to weekly:", e0);
     try { payload = await fetchWeeklyN34(); }
     catch (e1) {
       console.warn("[enso-poll] weekly failed, falling back to monthly:", e1);
       try { payload = await fetchMonthlyN34(); }
       catch (e2) { console.warn("[enso-poll] monthly failed, falling back to ONI:", e2); payload = await fetchONI(); }
+    }
     }
     await supabase.from("enso_state").update({
       ...payload, last_run_at: new Date().toISOString(), last_error: null,
