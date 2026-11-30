@@ -625,26 +625,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
         const fpById = new Map(
           stamps.map((s) => [s.alert_id, s.content_hash ?? s.updated_at ?? ""] as const),
         );
-        // Chunked so the URL built by PostgREST's `in()` filter stays sane.
-        const CHUNK = 150;
-        for (let i = 0; i < needed.length; i += CHUNK) {
-          const slice = needed.slice(i, i + CHUNK);
-          const { data: geoRows, error } = await supabase
-            .from("active_alerts")
-            .select("alert_id, geometry")
-            .in("alert_id", slice)
-            .abortSignal(controller.signal);
-          if (error) throw error;
-          if (cancelled) return;
-          for (const g of (geoRows ?? []) as { alert_id: string; geometry: any }[]) {
-            cache.set(g.alert_id, { fp: fpById.get(g.alert_id) ?? "", geometry: g.geometry ?? null });
+        // Chunked so the URL stays sane; each chunk gets its own deadline and
+        // a few run in parallel, so a large first download (hundreds of
+        // shapes) cannot exhaust one shared timer and leave the map empty.
+        // Chunks that finish are cached even when another one fails.
+        const CHUNK = 60;
+        const PARALLEL = 4;
+        const chunks: string[][] = [];
+        for (let i = 0; i < needed.length; i += CHUNK) chunks.push(needed.slice(i, i + CHUNK));
+        let chunkError: unknown = null;
+        const fetchChunk = async (slice: string[]) => {
+          const ctl = new AbortController();
+          const t = setTimeout(() => ctl.abort(), POLYGONS_TIMEOUT_MS);
+          try {
+            const { data: geoRows, error } = await supabase
+              .from("active_alerts")
+              .select("alert_id, geometry")
+              .in("alert_id", slice)
+              .abortSignal(ctl.signal);
+            if (error) throw error;
+            for (const g of (geoRows ?? []) as { alert_id: string; geometry: any }[]) {
+              cache.set(g.alert_id, { fp: fpById.get(g.alert_id) ?? "", geometry: g.geometry ?? null });
+            }
+            for (const id of slice) {
+              if (!cache.has(id)) cache.set(id, { fp: fpById.get(id) ?? "", geometry: null });
+            }
+          } catch (e) {
+            chunkError = chunkError ?? e;
+          } finally {
+            clearTimeout(t);
           }
-          // Rows that came back without geometry still get a cache entry
-          // above; ids missing entirely are recorded so we do not re-ask.
-          for (const id of slice) {
-            if (!cache.has(id)) cache.set(id, { fp: fpById.get(id) ?? "", geometry: null });
-          }
-        }
+        };
+        let next = 0;
+        await Promise.all(
+          Array.from({ length: Math.min(PARALLEL, chunks.length) }, async () => {
+            while (next < chunks.length && !cancelled) await fetchChunk(chunks[next++]);
+          }),
+        );
+        if (cancelled) return;
 
         const geomById = new Map<string, any>();
         for (const [id, entry] of cache) {
@@ -676,7 +694,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setPolygons({
           polygons: inline,
           loading: false,
-          error: null,
+          error: chunkError
+            ? (isAbortError(chunkError) ? "Some warning shapes timed out" : "Some warning shapes failed to load")
+            : null,
           lastUpdated: new Date(),
         });
         if (fallbackJobs.length === 0) return;
