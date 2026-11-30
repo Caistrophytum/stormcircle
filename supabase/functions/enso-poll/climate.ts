@@ -13,9 +13,9 @@ export interface DailyAnomaly { date: string; anom: number; preliminary: boolean
 
 export interface ClimatePayload {
   baseline: "1850-1900";
-  daily: { date: string; value: number; preliminary: boolean };
-  month: { label: string; value: number; days: number };
-  year: { label: string; value: number; days: number };
+  daily: { date: string; value: number; preliminary: boolean; rec?: number };
+  month: { label: string; value: number; days: number; rec?: number };
+  year: { label: string; value: number; days: number; rec?: number };
   enso: { phase: string; lean: string; value: number; label: string } | null;
 }
 
@@ -39,10 +39,29 @@ export function computeDeviations(rows: DailyAnomaly[]) {
   const avg = (xs: DailyAnomaly[]) => xs.reduce((s, x) => s + x.anom, 0) / xs.length + PREINDUSTRIAL_OFFSET;
   const monthRows = rows.filter((r) => r.date.startsWith(ym));
   const yearRows = rows.filter((r) => r.date.startsWith(y));
+  // Records from earlier years: same calendar day, same month (full-month
+  // average) and whole year. rec = current minus record (negative = below).
+  const md = last.date.slice(5), mm = ym.slice(5);
+  const prior = rows.filter((r) => r.date.slice(0, 4) < y);
+  const best = (groups: Map<string, number[]>) => {
+    let m = -Infinity;
+    for (const xs of groups.values()) m = Math.max(m, xs.reduce((a, b) => a + b, 0) / xs.length);
+    return m;
+  };
+  const group = (pred: (r: DailyAnomaly) => boolean) => {
+    const g = new Map<string, number[]>();
+    for (const r of prior) if (pred(r)) { const k = r.date.slice(0, 4); (g.get(k) ?? g.set(k, []).get(k)!).push(r.anom); }
+    return g;
+  };
+  const dayRec = best(group((r) => r.date.slice(5) === md));
+  const monRec = best(group((r) => r.date.slice(5, 7) === mm));
+  const yrRec = best(group(() => true));
+  const rec = (cur: number, recAnom: number) => Number.isFinite(recAnom) ? r2(cur - (recAnom + PREINDUSTRIAL_OFFSET)) : undefined;
+  const dv = r2(last.anom + PREINDUSTRIAL_OFFSET), mv = r2(avg(monthRows)), yv = r2(avg(yearRows));
   return {
-    daily: { date: last.date, value: r2(last.anom + PREINDUSTRIAL_OFFSET), preliminary: last.preliminary },
-    month: { label: `${MONTHS[Number(ym.slice(5)) - 1]} ${y}`, value: r2(avg(monthRows)), days: monthRows.length },
-    year: { label: y, value: r2(avg(yearRows)), days: yearRows.length },
+    daily: { date: last.date, value: dv, preliminary: last.preliminary, rec: rec(dv, dayRec) },
+    month: { label: `${MONTHS[Number(mm) - 1]} ${y}`, value: mv, days: monthRows.length, rec: rec(mv, monRec) },
+    year: { label: y, value: yv, days: yearRows.length, rec: rec(yv, yrRec) },
   };
 }
 

@@ -131,6 +131,8 @@ function fireHazardStyle(sev: FireHazard["severity"]) {
 // ─── Climate Bot ───────────────────────────────────────────────────────────
 const CLIMATE_OPEN_KEY = "stormcircle.climateCardOpen";
 function fmtDev(v: number) { return `${v >= 0 ? "+" : ""}${v.toFixed(2)} °C`; }
+/** Gap to the record for the same day/month/year, e.g. " (-0.31°C Rec.)". */
+function fmtRec(v?: number) { return typeof v === "number" ? ` (${v >= 0 ? "+" : ""}${v.toFixed(2)}°C Rec.)` : ""; }
 function parseClimate(content: string): any | null {
   const raw = content.split("<!--climate:")[1]?.split("-->")[0];
   if (!raw) return null;
@@ -165,9 +167,9 @@ function ClimateCard({ message }: { message: RawMessage }) {
   });
   const rows: [string, string][] = p ? [
     ...(p.enso ? [[`ENSO (daily Niño 3.4)`, `${p.enso.phase} ${fmtDev(p.enso.value)}`] as [string, string]] : []),
-    [`Daily deviation`, fmtDev(p.daily.value)],
-    [`This month (${p.month.label})`, fmtDev(p.month.value)],
-    [`This year (${p.year.label})`, fmtDev(p.year.value)],
+    [`Daily deviation`, fmtDev(p.daily.value) + fmtRec(p.daily.rec)],
+    [`This month (${p.month.label})`, fmtDev(p.month.value) + fmtRec(p.month.rec)],
+    [`This year (${p.year.label})`, fmtDev(p.year.value) + fmtRec(p.year.rec)],
   ] : [];
   return (
     <div className="rounded border px-3 py-2 font-mono text-[11px]"
