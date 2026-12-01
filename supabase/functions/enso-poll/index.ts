@@ -3,6 +3,7 @@
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DAILY_URL, parseDailyN34 } from "./daily.ts";
+import { SST_URL, parseWorldSst } from "./sst.ts";
 import { ERA5_URL, CLIMATE_MARKER_PREFIX, buildClimateMessage, computeDeviations, parseEra5Csv, type ClimatePayload } from "./climate.ts";
 
 const CLIMATE_BOT_ID = "00000000-0000-0000-0000-000000000003";
@@ -23,8 +24,18 @@ async function postClimate(supabase: any, enso: any) {
     if (raw) { try { const old = JSON.parse(raw); temps = { daily: old.daily, month: old.month, year: old.year }; } catch { /* ignore */ } }
   }
   if (!temps) return;
+  let sst: ClimatePayload["sst"] = null;
+  try {
+    const res = await fetch(SST_URL, { headers: { "User-Agent": "Mozilla/5.0 (compatible; StormCircle/1.0)" }, signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`sst ${res.status}`);
+    sst = parseWorldSst(await res.json());
+  } catch (e) {
+    console.warn("[enso-poll] SST failed, keeping last value:", e);
+    const raw = prev?.[0]?.content?.split(CLIMATE_MARKER_PREFIX)[1]?.split("-->")[0];
+    if (raw) { try { sst = JSON.parse(raw).sst ?? null; } catch { /* ignore */ } }
+  }
   const payload: ClimatePayload = {
-    baseline: "1850-1900", ...temps,
+    baseline: "1850-1900", ...temps, sst,
     enso: enso ? { phase: enso.phase, lean: enso.lean, value: Number(enso.oni), label: enso.season } : null,
   };
   const { error } = await supabase.from("messages").insert({

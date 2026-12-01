@@ -17,6 +17,8 @@ export interface ClimatePayload {
   month: { label: string; value: number; days: number; rec?: number };
   year: { label: string; value: number; days: number; rec?: number };
   enso: { phase: string; lean: string; value: number; label: string } | null;
+  /** World SST 60°S-60°N (OISST), anomaly and sigma vs 1991-2020. */
+  sst?: { date: string; value: number; anom: number; sigma: number; preliminary: boolean } | null;
 }
 
 export function parseEra5Csv(text: string): DailyAnomaly[] {
@@ -79,6 +81,7 @@ export function buildClimateMessage(p: ClimatePayload): string {
     p.enso ? `ENSO: ${p.enso.phase} (Niño 3.4 ${sign(p.enso.value)}, ${p.enso.label})` : ``,
     `Daily deviation: ${sign(p.daily.value)} (${prettyDate(p.daily.date)}${p.daily.preliminary ? ", preliminary" : ""})`,
     `${p.month.label}: ${sign(p.month.value)} · ${p.year.label}: ${sign(p.year.value)}`,
+    p.sst ? `Sea surface (60°S-60°N): ${p.sst.value.toFixed(2)} °C (${sign(p.sst.anom)}, ${p.sst.sigma >= 0 ? "+" : ""}${p.sst.sigma.toFixed(1)}σ vs 1991-2020)` : ``,
     `vs pre-industrial 1850-1900 · ERA5 (Copernicus)`,
     `${CLIMATE_MARKER_PREFIX}${JSON.stringify(p)}-->`,
   ].filter(Boolean).join("\n");

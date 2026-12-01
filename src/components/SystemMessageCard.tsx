@@ -170,6 +170,8 @@ function ClimateCard({ message }: { message: RawMessage }) {
     [`Daily deviation`, fmtDev(p.daily.value) + fmtRec(p.daily.rec)],
     [`This month (${p.month.label})`, fmtDev(p.month.value) + fmtRec(p.month.rec)],
     [`This year (${p.year.label})`, fmtDev(p.year.value) + fmtRec(p.year.rec)],
+    ...(p.sst ? [[`Sea surface avg (60°S-60°N)`,
+      `${p.sst.value.toFixed(2)} °C (${fmtDev(p.sst.anom)}, ${p.sst.sigma >= 0 ? "+" : ""}${p.sst.sigma.toFixed(1)}σ)`] as [string, string]] : []),
   ] : [];
   return (
     <div className="rounded border px-3 py-2 font-mono text-[11px]"
