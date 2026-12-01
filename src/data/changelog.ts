@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-01 21z",
+    tag: "NEW",
+    title: "Climate Bot",
+    body: "Split ENSO from the Hurricane Bot, and introduced Climate Bot, your one-stop for everything climate change. Raise awareness, and stop this crisis!",
+  },
+  {
     date: "2026-11-06 13z",
     tag: "NEW",
     title: "Forecast Slider For WRS",
