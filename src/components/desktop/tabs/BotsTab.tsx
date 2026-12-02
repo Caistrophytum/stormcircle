@@ -158,7 +158,7 @@ export default function BotsTab() {
             <p className="text-center font-mono text-xs text-muted-foreground">No messages yet.</p>
           )}
           {openMessages.map((m) => (
-            <div key={m.id} className="[&_*]:!text-[13px]">
+            <div key={m.id} className={m.username === "Climate Bot" ? "" : "[&_*]:!text-[13px]"}>
               <SystemMessageCard message={m} expandedKey={expandedKey} toggle={toggle} />
             </div>
           ))}
