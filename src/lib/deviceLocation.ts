@@ -79,6 +79,33 @@ async function pickResolvableCity(
   return null;
 }
 
+/** Reverse geocode via OpenStreetMap Nominatim, falling back to BigDataCloud. */
+async function reverseGeocode(lat: number, lon: number): Promise<ReverseGeocodeResult> {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=10&accept-language=en`,
+      { signal: AbortSignal.timeout(8000) },
+    );
+    if (res.ok) {
+      const j = (await res.json()) as { name?: string; address?: Record<string, string> };
+      const a = j.address ?? {};
+      const admins = [a.county, a.state_district, a.state]
+        .map((name, i) => ({ name, adminLevel: 6 - i }));
+      return {
+        city: a.city ?? a.town ?? a.village ?? a.municipality ?? j.name,
+        locality: a.suburb ?? a.hamlet,
+        localityInfo: { administrative: admins },
+      };
+    }
+  } catch { /* fall through */ }
+  const res = await fetch(
+    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,
+    { signal: AbortSignal.timeout(8000) },
+  );
+  if (!res.ok) throw new Error("Could not look up your city. Please try again.");
+  return (await res.json()) as ReverseGeocodeResult;
+}
+
 /** Browser geolocation -> reverse geocode -> validated city label plus coords. */
 export async function resolveDeviceCityDetailed(): Promise<{
   label: string;
@@ -105,11 +132,8 @@ export async function resolveDeviceCityDetailed(): Promise<{
   });
 
   const { latitude, longitude } = pos.coords;
-  const res = await fetch(
-    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
-  );
-  if (!res.ok) throw new Error(`Reverse geocode failed (${res.status})`);
-  const city = await pickResolvableCity((await res.json()) as ReverseGeocodeResult, latitude, longitude);
+  const data = await reverseGeocode(latitude, longitude);
+  const city = await pickResolvableCity(data, latitude, longitude);
   if (!city) throw new Error("Could not identify a nearby known city.");
   return { ...city, lat: latitude, lon: longitude };
 }

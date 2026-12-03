@@ -14,7 +14,7 @@ export function contentSecurityPolicy(html: string, development = false): string
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     `img-src 'self' data: blob: ${backend} https://server.arcgisonline.com https://mesonet.agron.iastate.edu https://*.rainviewer.com`,
-    `connect-src 'self' ${backend} wss://cmugqctuyqsimhfxruap.supabase.co https://api.open-meteo.com https://geocoding-api.open-meteo.com https://air-quality-api.open-meteo.com https://api.weather.gov https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu https://api.bigdatacloud.net https://api.rainviewer.com https://api.emailjs.com${development ? " ws://localhost:8080 ws://127.0.0.1:8080" : ""}`,
+    `connect-src 'self' ${backend} wss://cmugqctuyqsimhfxruap.supabase.co https://api.open-meteo.com https://geocoding-api.open-meteo.com https://air-quality-api.open-meteo.com https://api.weather.gov https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu https://api.bigdatacloud.net https://nominatim.openstreetmap.org https://api.rainviewer.com https://api.emailjs.com${development ? " ws://localhost:8080 ws://127.0.0.1:8080" : ""}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
