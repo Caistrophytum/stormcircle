@@ -8,7 +8,7 @@ import {
   type CurrentWeatherData,
 } from "../_shared/weather.ts";
 import { wrsFromSounding, wrsRiskWord } from "../_shared/wrs.ts";
-import { pointInGeom, type Geom } from "../_shared/geo.ts";
+import { warningCandidateBounds, warningCoversPoint, type Geom } from "../_shared/geo.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 export const OUTLOOK_HOURS = [1, 2, 3, 4, 5, 6];
@@ -79,7 +79,7 @@ export type AlertLookup = (lat: number, lon: number, now: Date) => Promise<Activ
 
 const SEVERITY_RANK = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1, Unknown: 0 };
 
-/** Keeps only unexpired alerts whose polygon covers the point, most severe first. */
+/** Keeps unexpired covering alerts and nearby coastal marine alerts, most severe first. */
 export function matchAlerts(
   rows: Array<{ alert_id: string; event: string | null; severity: string | null; expires_at: string | null; geometry: unknown }>,
   lat: number,
@@ -90,7 +90,7 @@ export function matchAlerts(
   for (const row of rows) {
     if (!row.event) continue;
     if (row.expires_at && new Date(row.expires_at).getTime() <= now.getTime()) continue;
-    if (!pointInGeom(lon, lat, row.geometry as Geom)) continue;
+    if (!warningCoversPoint(lon, lat, row.geometry as Geom, row.event)) continue;
     byId.set(row.alert_id, {
       id: row.alert_id,
       event: row.event,
@@ -107,11 +107,12 @@ export const siteAlertLookup: AlertLookup = async (lat, lon, now) => {
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !key) throw new Error("Alert store unavailable");
   const db = createClient(url, key, { auth: { persistSession: false } });
+  const box = warningCandidateBounds(lon, lat);
   const { data, error } = await db
     .from("active_alerts")
     .select("alert_id, event, severity, expires_at, geometry")
-    .lte("bbox_min_lon", lon).gte("bbox_max_lon", lon)
-    .lte("bbox_min_lat", lat).gte("bbox_max_lat", lat)
+    .lte("bbox_min_lon", box.maxLon).gte("bbox_max_lon", box.minLon)
+    .lte("bbox_min_lat", box.maxLat).gte("bbox_max_lat", box.minLat)
     .or(`expires_at.is.null,expires_at.gte.${now.toISOString()}`)
     .limit(200);
   if (error) throw new Error(error.message);

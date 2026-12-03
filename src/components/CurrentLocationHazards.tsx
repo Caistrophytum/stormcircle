@@ -15,7 +15,7 @@ import {
   getWarningColor,
   getExpiresLabel,
 } from "@/hooks/useWarningPolygons";
-import { pointInGeom } from "../../supabase/functions/_shared/geo";
+import { pointInGeom, warningCoversPoint } from "../../supabase/functions/_shared/geo";
 
 function severityRank(p: WarningPolygon): number {
   const ev = p.event ?? "";
@@ -58,14 +58,16 @@ export default function CurrentLocationHazards({
 }: Props) {
   const hits = useMemo(() => {
     if (!coords) return [];
-    const matched = polygons.filter(
-      (p) => pointInGeom(coords.lon, coords.lat, p.geometry),
-    );
+    const matched = polygons.flatMap((p) => {
+      const direct = pointInGeom(coords.lon, coords.lat, p.geometry);
+      if (!direct && !warningCoversPoint(coords.lon, coords.lat, p.geometry, p.event)) return [];
+      return [{ ...p, nearbyCoastal: !direct }];
+    });
     // Dedupe by event: NWS frequently re-issues the same product (e.g. Air
     // Quality Alert) every few hours with a new alert_id but identical event
     // + area. From a single point's perspective those are the same hazard,
     // so we keep the instance with the latest expiry (newest re-issue).
-    const byEvent = new Map<string, WarningPolygon>();
+    const byEvent = new Map<string, (typeof matched)[number]>();
     for (const p of matched) {
       const key = `${p.event ?? ""}:${p.severity}`;
       const prev = byEvent.get(key);
@@ -151,6 +153,20 @@ export default function CurrentLocationHazards({
             >
               {getExpiresLabel(p.expires)}
             </div>
+            {p.nearbyCoastal && (
+              <div
+                style={{
+                  color,
+                  fontSize: "9px",
+                  opacity: 0.8,
+                  lineHeight: 1.3,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                }}
+              >
+                Nearby coastal waters
+              </div>
+            )}
             <Button asChild variant="link" size="sm" className="h-auto self-start px-0 py-1 font-mono text-[11px]">
               <Link to={`/warnings/${encodeURIComponent(p.id)}`} aria-label={`More information about ${p.event}`}>
                 More information <ArrowRight className="size-3" />

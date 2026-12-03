@@ -12,3 +12,8 @@
 - [x] Add a scoped production CSP while preserving development preview
 - [x] Document protections and response-header limitations
 - [x] Run security regression tests and verify browser enforcement and radar
+
+# Coastal warnings
+
+- [x] Share a 25 km marine-warning coastal buffer across warning displays and notifications
+- [x] Test exact, coastal and non-marine matching, then deploy and verify

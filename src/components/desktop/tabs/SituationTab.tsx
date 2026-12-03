@@ -11,7 +11,7 @@ import { useUnitSystem, displayLengthKm } from "@/hooks/useUnitSystem";
 import { useHomeCityRisk, type SPCRiskLevel } from "@/hooks/useHomeCityRisk";
 import { useHomeCityFireRisk, type FireRiskLevel } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
-import { pointInGeom } from "../../../../supabase/functions/_shared/geo";
+import { warningCoversPoint } from "../../../../supabase/functions/_shared/geo";
 import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useWRSMetrics } from "@/hooks/useWRSMetrics";
 import CurrentLocationHazards from "@/components/CurrentLocationHazards";
@@ -93,7 +93,7 @@ export default function SituationTab() {
   const hazards = useMemo(() => {
     if (!hometown) return [];
     return polygons.filter(
-      (p) => pointInGeom(hometown.lon, hometown.lat, p.geometry),
+      (p) => warningCoversPoint(hometown.lon, hometown.lat, p.geometry, p.event),
     );
   }, [polygons, hometown]);
   const showHazards = hazards.length > 0;

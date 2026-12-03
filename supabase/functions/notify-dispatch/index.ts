@@ -9,7 +9,7 @@
 // Matching events are written to public.notifications (in-app inbox, realtime)
 // and pushed to the user's registered browsers via Web Push.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { pointInGeom, type Geom } from "../_shared/geo.ts";
+import { pointInGeom, warningCandidateBounds, warningCoversPoint, type Geom } from "../_shared/geo.ts";
 import { weatherPoint, warningPoint } from "../_shared/savedLocation.ts";
 import { geocodeHometown } from "../_shared/hometownGeocode.ts";
 import { fetchSounding, wrsFromSounding } from "../_shared/wrs-server.ts";
@@ -432,9 +432,8 @@ Deno.serve(async (req) => {
     }
     const coveringByUser = new Map<string, CoveringAlert[]>();
     if (warningPoints.size && doAlerts) {
-      // PERF: ask the database only for alerts whose bounding box contains
-      // each distinct subscriber point (bbox columns are kept by a trigger),
-      // then run the exact polygon test on those few candidates.
+      // PERF: prefilter by each point's bounding box plus the shared 25 km
+      // coastal buffer, then run exact polygon and marine-distance tests.
       const usersByPoint = new Map<string, { lat: number; lon: number; uids: string[] }>();
       for (const [uid, pt] of warningPoints) {
         const k = `${pt.lat},${pt.lon}`;
@@ -447,7 +446,7 @@ Deno.serve(async (req) => {
       const CONC = 4;
       for (let i = 0; i < entries.length; i += CONC) {
         await Promise.all(entries.slice(i, i + CONC).map(async (e) => {
-          const box = { minLon: e.lon, maxLon: e.lon, minLat: e.lat, maxLat: e.lat };
+          const box = warningCandidateBounds(e.lon, e.lat);
           const { data: cands, error: cErr } = await supabase
             .from("active_alerts")
             .select("alert_id, event, severity, headline, area_desc, expires_at, geometry")
@@ -461,7 +460,7 @@ Deno.serve(async (req) => {
           }
           for (const a of cands ?? []) {
             if (a.expires_at && new Date(a.expires_at).getTime() <= now) continue;
-            if (!pointInGeom(e.lon, e.lat, a.geometry as unknown as Geom)) continue;
+            if (!warningCoversPoint(e.lon, e.lat, a.geometry as unknown as Geom, a.event)) continue;
             for (const uid of e.uids) {
               const list = coveringByUser.get(uid) ?? [];
               list.push({

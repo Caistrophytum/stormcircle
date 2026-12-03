@@ -23,7 +23,7 @@ import { useHometownCoords } from "@/hooks/useHometownCoords";
 import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useHomeCityFireRisk } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
-import { pointInPolygon } from "@/lib/pointInPolygon";
+import { warningCoversPoint } from "../../supabase/functions/_shared/geo";
 import { useExerciseComfortData } from "@/hooks/useExerciseComfortData";
 import { useUnitSystem } from "@/hooks/useUnitSystem";
 import {
@@ -305,9 +305,8 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
   const data = useExerciseComfortData(hometown);
   const unitSystem = useUnitSystem();
 
-  // Dedupe warnings by event (keeping the highest severity), only those whose
-  // polygon covers the home point. Works for any feed in `active_alerts` -
-  // NWS products and MeteoAlarm awareness-level warnings alike.
+  // Dedupe warnings by event (keeping the highest severity), using the shared
+  // exact-point and nearby-coastal-water coverage rule for every alert feed.
   const activeWarnings = useMemo(() => {
     if (!warningCoords) return [] as { event: string; severity?: string | null }[];
     const { lat, lon } = warningCoords;
@@ -315,7 +314,7 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
     const map = new Map<string, { event: string; severity?: string | null }>();
     for (const p of polygons.polygons) {
       if (!p.geometry) continue;
-      if (!pointInPolygon(lon, lat, p.geometry)) continue;
+      if (!warningCoversPoint(lon, lat, p.geometry, p.event)) continue;
       const prev = map.get(p.event);
       const rank = (s?: string | null) => (s ? (RANK[s.toLowerCase()] ?? 0) : 0);
       if (!prev || rank(p.severity) > rank(prev.severity)) {
