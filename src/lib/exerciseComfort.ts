@@ -154,12 +154,10 @@ function tempSeverity(realFeelC: number | null): number {
   return logRamp(HEAT_EXTREME - realFeelC, HEAT_EXTREME - COMFORT_HI);
 }
 
-/** Wind - max(sustained, gust), 0–110 km/h, logarithmic (gentle at low speeds,
+/** Wind gusts (sustained fallback when unavailable), 0–110 km/h, logarithmic (gentle at low speeds,
  *  steep near the 110 km/h extreme). */
 function windSeverity(sustainedMs: number | null, gustsMs: number | null): number {
-  const s = sustainedMs ?? 0;
-  const g = gustsMs ?? s;
-  const kph = clamp(Math.max(s, g) * 3.6, 0, 110);
+  const kph = clamp((gustsMs ?? sustainedMs ?? 0) * 3.6, 0, 110);
   return logRamp(110 - kph, 110);
 }
 
@@ -201,7 +199,7 @@ const MULTIPLIERS: Record<Activity, Record<HazardKey, number>> = {
 
 const LABELS: Record<HazardKey, string> = {
   temp: "Temperature",
-  wind: "Wind",
+  wind: "Wind gusts",
   uv: "UV/sun",
   aq: "Air quality",
   rain: "Rain",
@@ -252,11 +250,10 @@ const WARNING_CATEGORIES: { re: RegExp; key: HazardKey }[] = [
 // ── Readable current-value strings for the UI ───────────────────────────
 function details(h: HourlyPoint, aqi: number | null, unitSystem: UnitSystem): Record<HazardKey, string> {
   const rf = h.apparentTemperature;
-  // Show sustained wind (matches the weather card); gusts listed separately.
-  // Scoring still uses gusts via windSeverity.
+  // Show the same gust reading used for scoring, or identify the fallback.
   const shownTemp = displayTemp(rf, unitSystem);
-  const shownWind = displayWindSpeed(h.windSpeed == null ? null : h.windSpeed * 3.6, unitSystem);
-  const shownGust = displayWindSpeed(h.windGusts == null ? null : h.windGusts * 3.6, unitSystem);
+  const windMs = h.windGusts ?? h.windSpeed;
+  const shownWind = displayWindSpeed(windMs == null ? null : windMs * 3.6, unitSystem);
   const shownRain = displayPrecipitationMm(h.precipMm ?? 0, unitSystem);
   return {
     temp: shownTemp == null ? "no data" : `feels like ${Math.round(shownTemp.value)} ${shownTemp.unit}`,
@@ -264,9 +261,7 @@ function details(h: HourlyPoint, aqi: number | null, unitSystem: UnitSystem): Re
       shownWind == null
         ? "no data"
         : `${Math.round(shownWind.value)} ${shownWind.unit}` +
-          (shownGust && Math.round(shownGust.value) > Math.round(shownWind.value)
-            ? `, gusts ${Math.round(shownGust.value)}`
-            : ""),
+          (h.windGusts == null ? " (sustained fallback)" : ""),
     uv: h.uvIndex == null ? "no data" : `UV ${h.uvIndex.toFixed(1)}` + (h.cloudCover != null ? `, ${Math.round(h.cloudCover)}% clouds` : ""),
     aq: aqi == null ? "no data" : `AQI ${Math.round(aqi)}`,
     rain: shownRain == null ? "no data" : `${shownRain.value.toFixed(unitSystem === "metric" ? 1 : 2)} ${shownRain.unit}/h`,

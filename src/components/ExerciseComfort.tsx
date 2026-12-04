@@ -411,7 +411,7 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
         }}
       >
         Score = 100 − the sum of hazard points (Ideal ≥ 80, Good ≥ 60, Fair ≥ 40, Poor ≥ 20, Dangerous &lt; 20).
-        Budgets use standardized source values internally: real-feel temperature 100, wind 100, rain 80, US AQI 100, UV 60, each
+        Budgets use standardized source values internally: real-feel temperature 100, wind gusts 100, rain 80, US AQI 100, UV 60, each
         scaled by an activity multiplier. Active alerts raise their hazard's severity floor; life-safety alerts cap the
         score.
       </div>
