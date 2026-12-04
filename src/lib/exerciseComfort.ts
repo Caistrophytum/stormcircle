@@ -4,12 +4,12 @@
  * v3 is a transparent ADDITIVE model:
  *   score = 100 − Σ hazard points   (clamped 0..100)
  *
- * Each hazard maps its raw value linearly onto 0..100 severity, is scaled by
+ * Each hazard maps its raw value onto 0..100 severity, is scaled by
  * a per-hazard maximum point budget, and then by a per-activity multiplier:
  *
  *   Hazard   Range                        Max points   run    walk   bike   hike   calisthenics
  *   Temp     coldest ← comfort → hottest      100      ×1.5   ×1.25  ×1.0   ×1.25  ×1.25
- *   Wind     0 – 110 km/h                     100      ×1.0   ×1.25  ×1.25  ×1.5   ×1.0
+ *   Gusts    10 – 80 km/h                     100      ×1.0   ×1.25  ×1.75  ×1.5   ×1.0
  *   UV       0 – 11                            60      ×1.0   ×1.25  ×1.25  ×1.5   ×1.25
  *   AQI      Good – Hazardous                 100      ×1.25  ×1.5   ×1.25  ×1.0   ×1.25
  *   Rain     0 – 20 mm/h                       80      ×1.25  ×1.25  ×1.0   ×1.5   ×1.5
@@ -127,7 +127,7 @@ function ramp(v: number, lo: number, hi: number): number {
   return clamp(((v - lo) / (hi - lo)) * 100, 0, 100);
 }
 
-// ── Hazard severity curves (temp, wind, UV, rain logarithmic; AQI linear) ──
+// ── Hazard severity curves (gusts piecewise; temp, UV, rain logarithmic; AQI linear) ──
 
 /** Comfortable real-feel band - 0 severity inside it. */
 const COMFORT_LO = 12;   // °C
@@ -154,11 +154,22 @@ function tempSeverity(realFeelC: number | null): number {
   return logRamp(HEAT_EXTREME - realFeelC, HEAT_EXTREME - COMFORT_HI);
 }
 
-/** Wind gusts (sustained fallback when unavailable), 0–110 km/h, logarithmic (gentle at low speeds,
- *  steep near the 110 km/h extreme). */
+// Comfort calibration, not an official wind warning or safety scale.
+const GUST_SEVERITY: readonly (readonly [number, number])[] = [
+  [0, 0], [10, 0], [20, 8], [30, 18], [40, 30], [50, 45], [60, 65], [80, 100],
+];
+
+/** Moderate gusts materially reduce comfort; sustained wind is a missing-data fallback. */
 function windSeverity(sustainedMs: number | null, gustsMs: number | null): number {
-  const kph = clamp((gustsMs ?? sustainedMs ?? 0) * 3.6, 0, 110);
-  return logRamp(110 - kph, 110);
+  const kph = clamp((gustsMs ?? sustainedMs ?? 0) * 3.6, 0, 80);
+  for (let i = 1; i < GUST_SEVERITY.length; i++) {
+    const [upperKph, upperSeverity] = GUST_SEVERITY[i];
+    const [lowerKph, lowerSeverity] = GUST_SEVERITY[i - 1];
+    if (kph <= upperKph) {
+      return lowerSeverity + (upperSeverity - lowerSeverity) * (kph - lowerKph) / (upperKph - lowerKph);
+    }
+  }
+  return 100;
 }
 
 /** UV - index 0–11, logarithmic (budget caps it at 60 points). */
@@ -192,7 +203,7 @@ const MAX_POINTS: Record<HazardKey, number> = {
 const MULTIPLIERS: Record<Activity, Record<HazardKey, number>> = {
   run:          { temp: 1.5,  wind: 1.0,  uv: 1.0,  aq: 1.25, rain: 1.25 },
   walk:         { temp: 1.25, wind: 1.25, uv: 1.25, aq: 1.5,  rain: 1.25 },
-  bike:         { temp: 1.0,  wind: 1.25, uv: 1.25, aq: 1.25, rain: 1.0 },
+  bike:         { temp: 1.0,  wind: 1.75, uv: 1.25, aq: 1.25, rain: 1.0 },
   hike:         { temp: 1.25, wind: 1.5,  uv: 1.5,  aq: 1.0,  rain: 1.5 },
   calisthenics: { temp: 1.25, wind: 1.0,  uv: 1.25, aq: 1.25, rain: 1.5 },
 };

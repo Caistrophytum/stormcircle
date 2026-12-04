@@ -15,6 +15,19 @@ function scores(hours: HourlyPoint[]) {
 }
 
 describe("training comfort wind gusts", () => {
+  it("reduces comfort noticeably at 37 km/h gusts, especially for cycling", () => {
+    const result = scores([{ ...calm, windGusts: 37 / 3.6 }]);
+    expect(result.find((r) => r.activity === "walk")?.now.score).toBe(67);
+    expect(result.find((r) => r.activity === "bike")?.now.score).toBe(54);
+  });
+
+  it("keeps light gusts comfortable and steadily lowers scores as gusts strengthen", () => {
+    const hours = [0, 10, 20, 30, 40, 60, 80].map((kph) => ({ ...calm, windGusts: kph / 3.6 }));
+    const result = scores(hours);
+    expect(result.find((r) => r.activity === "walk")?.series.map((h) => h.score)).toEqual([100, 100, 90, 78, 63, 19, 0]);
+    expect(result.find((r) => r.activity === "bike")?.series.map((h) => h.score)).toEqual([100, 100, 86, 69, 48, 0, 0]);
+  });
+
   it("uses gusts instead of sustained wind for every activity and forecast hour", () => {
     const results = scores([
       { ...calm, windSpeed: 110 / 3.6, windGusts: 0 },
