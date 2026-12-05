@@ -1,21 +1,13 @@
 /**
  * exerciseComfort - pure scoring for outdoor activity comfort. v3 model.
  *
- * v3 is a transparent ADDITIVE model:
- *   score = 100 − Σ hazard points   (clamped 0..100)
+ * v4: smooth multiplicative model. Each factor (temp, gusts, sun/UV, AQI, rain)
+ * maps to a 0..1 sub-score; score = round(100 × Π subScore^exponent).
+ * Tune everything in COMFORT_CURVES. Debug table (walk / run / bike):
+ *   12 °C, 17 km/h gusts, overcast, clean, dry       79 / 89 / 76
+ *   (see exerciseComfort.test.ts "debug table" for the full printed set)
  *
- * Each hazard maps its raw value onto 0..100 severity, is scaled by
- * a per-hazard maximum point budget, and then by a per-activity multiplier:
- *
- *   Hazard   Range                        Max points   run    walk   bike   hike   calisthenics
- *   Temp     coldest ← comfort → hottest      100      ×1.5   ×1.25  ×1.0   ×1.25  ×1.25
- *   Gusts    10 – 80 km/h                     100      ×1.0   ×1.25  ×1.75  ×1.5   ×1.0
- *   UV       0 – 11                            60      ×1.0   ×1.25  ×1.25  ×1.5   ×1.25
- *   AQI      Good – Hazardous                 100      ×1.25  ×1.5   ×1.25  ×1.0   ×1.25
- *   Rain     0 – 20 mm/h                       80      ×1.25  ×1.25  ×1.0   ×1.5   ×1.5
- *
- * Active warnings (NWS / MeteoAlarm) raise the severity floor of the hazard they
- * cover; life-safety products (tornado, evacuation) still hard-cap the score.
+ * Active warnings do not change the score; they show as restriction notes.
  */
 
 import type { SPCRiskLevel } from "@/hooks/useHomeCityRisk";
@@ -79,6 +71,8 @@ export type HazardKey = "temp" | "wind" | "uv" | "aq" | "rain";
 export interface ComfortFactor {
   key: HazardKey;
   label: string;
+  /** 0..1 smooth sub-score (1 = no effect) */
+  subScore: number;
   /** 0..100 raw severity of the hazard */
   penalty: number;
   /** Activity multiplier applied to the hazard's point budget */
@@ -121,92 +115,67 @@ function tierFor(score: number): ComfortTier {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** Linear 0..100 severity between `lo` (0) and `hi` (100). */
-function ramp(v: number, lo: number, hi: number): number {
-  if (hi === lo) return 0;
-  return clamp(((v - lo) / (hi - lo)) * 100, 0, 100);
-}
-
-// ── Hazard severity curves (gusts piecewise; temp, UV, rain logarithmic; AQI linear) ──
-
-/** Comfortable real-feel band - 0 severity inside it. */
-const COMFORT_LO = 12;   // °C
-const COMFORT_HI = 24;   // °C
-const COLD_EXTREME = -25; // °C → 100
-const HEAT_EXTREME = 45;  // °C → 100
-
-/** Logarithmic distance-from-extreme curve. Stays gentle near the comfort
- *  boundary and accelerates as it approaches the extreme. */
-function logRamp(distanceFromExtreme: number, span: number, k = 2): number {
-  if (span <= 0) return 0;
-  const d = clamp(distanceFromExtreme, 0, span);
-  return 100 * (1 - Math.log(1 + k * d) / Math.log(1 + k * span));
-}
-
-/** Temperature - real feel; 100 at the coldest end, 0 in comfort, 100 hottest.
- *  Uses a log curve so 30 °C is treated much more gently than 35 °C. */
-function tempSeverity(realFeelC: number | null): number {
-  if (realFeelC == null) return 0;
-  if (realFeelC >= COMFORT_LO && realFeelC <= COMFORT_HI) return 0;
-  if (realFeelC < COMFORT_LO) {
-    return logRamp(realFeelC - COLD_EXTREME, COMFORT_LO - COLD_EXTREME);
-  }
-  return logRamp(HEAT_EXTREME - realFeelC, HEAT_EXTREME - COMFORT_HI);
-}
-
-// Comfort calibration, not an official wind warning or safety scale.
-const GUST_SEVERITY: readonly (readonly [number, number])[] = [
-  [0, 0], [10, 0], [20, 8], [30, 18], [40, 30], [50, 45], [60, 65], [80, 100],
-];
-
-/** Moderate gusts materially reduce comfort; sustained wind is a missing-data fallback. */
-function windSeverity(sustainedMs: number | null, gustsMs: number | null): number {
-  const kph = clamp((gustsMs ?? sustainedMs ?? 0) * 3.6, 0, 80);
-  for (let i = 1; i < GUST_SEVERITY.length; i++) {
-    const [upperKph, upperSeverity] = GUST_SEVERITY[i];
-    const [lowerKph, lowerSeverity] = GUST_SEVERITY[i - 1];
-    if (kph <= upperKph) {
-      return lowerSeverity + (upperSeverity - lowerSeverity) * (kph - lowerKph) / (upperKph - lowerKph);
-    }
-  }
-  return 100;
-}
-
-/** UV - index 0–11, logarithmic (budget caps it at 60 points). */
-function uvSeverity(uv: number | null): number {
-  if (uv == null) return 0;
-  return logRamp(11 - clamp(uv, 0, 11), 11);
-}
-
-/** Air quality - US AQI Good (50) → Hazardous (300+) → 0–100 severity. */
-function aqSeverity(aqi: number | null): number {
-  if (aqi == null) return 0;
-  return ramp(aqi, 50, 300);
-}
-
-/** Rain - 0–20 mm/h, logarithmic. */
-function rainSeverity(mm: number | null): number {
-  const v = clamp(mm ?? 0, 0, 20);
-  return logRamp(20 - v, 20);
-}
-
-
-// ── Hazard budgets and per-activity multipliers ─────────────────────────
-const MAX_POINTS: Record<HazardKey, number> = {
-  temp: 100,
-  wind: 100,
-  uv: 60,
-  aq: 100,
-  rain: 80,
+// ── Smooth sub-score curves (each returns 0..1) ───────────────────────────
+/**
+ * Tuning config. Score = round(100 × Π subScore^exponent).
+ * temp: asymmetric Gaussian on feels-like °C. gustHalf: gust km/h that halves the wind score.
+ * aqHalf/aqSlope: logistic on US AQI. rainScale: mm for exp(-mm/scale).
+ * exp: geometric-mean exponents; lower = gentler influence. Calibrated so feels-like 12 °C,
+ * 17 km/h gusts, overcast, clean air, dry gives walk ≈80 and run ≈89.
+ */
+export const COMFORT_CURVES: Record<Activity, {
+  ideal: number; coldWidth: number; hotWidth: number;
+  gustHalf: number; aqHalf: number; aqSlope: number; rainScale: number;
+  exp: Record<HazardKey, number>;
+}> = {
+  walk:         { ideal: 19, coldWidth: 12, hotWidth: 5,   gustHalf: 45, aqHalf: 115, aqSlope: 17.7, rainScale: 1.2, exp: { temp: 1, wind: 0.3, uv: 0.3, aq: 1, rain: 1 } },
+  run:          { ideal: 12, coldWidth: 7,  hotWidth: 4.5, gustHalf: 50, aqHalf: 105, aqSlope: 16,   rainScale: 1.5, exp: { temp: 1, wind: 0.8, uv: 0.5, aq: 1, rain: 1 } },
+  bike:         { ideal: 16, coldWidth: 9,  hotWidth: 5,   gustHalf: 38, aqHalf: 110, aqSlope: 17,   rainScale: 0.8, exp: { temp: 1, wind: 0.8, uv: 0.4, aq: 1, rain: 1 } },
+  hike:         { ideal: 17, coldWidth: 10, hotWidth: 5,   gustHalf: 40, aqHalf: 115, aqSlope: 17.7, rainScale: 1.0, exp: { temp: 1, wind: 0.5, uv: 0.5, aq: 1, rain: 1 } },
+  calisthenics: { ideal: 18, coldWidth: 10, hotWidth: 5,   gustHalf: 50, aqHalf: 110, aqSlope: 17,   rainScale: 1.0, exp: { temp: 1, wind: 0.4, uv: 0.4, aq: 1, rain: 1 } },
 };
 
-const MULTIPLIERS: Record<Activity, Record<HazardKey, number>> = {
-  run:          { temp: 1.5,  wind: 1.0,  uv: 1.0,  aq: 1.25, rain: 1.25 },
-  walk:         { temp: 1.25, wind: 1.25, uv: 1.25, aq: 1.5,  rain: 1.25 },
-  bike:         { temp: 1.0,  wind: 1.75, uv: 1.25, aq: 1.25, rain: 1.0 },
-  hike:         { temp: 1.25, wind: 1.5,  uv: 1.5,  aq: 1.0,  rain: 1.5 },
-  calisthenics: { temp: 1.25, wind: 1.0,  uv: 1.25, aq: 1.25, rain: 1.5 },
+const SUN = { ideal: 0.6, width: 0.5, floor: 0.9, uvStart: 6, uvHalf: 4 };
+const RAIN = { burstLo: 0.25, burstHi: 1, burstGain: 3, probCost: 0.15 };
+
+const smoothstep = (x: number, lo: number, hi: number) => {
+  const t = clamp((x - lo) / (hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
 };
+
+export function tempSub(feelsC: number | null, a: Activity): number {
+  if (feelsC == null) return 1;
+  const c = COMFORT_CURVES[a];
+  const w = feelsC < c.ideal ? c.coldWidth : c.hotWidth;
+  return Math.exp(-((feelsC - c.ideal) ** 2) / (2 * w * w));
+}
+
+export function windSub(sustainedMs: number | null, gustsMs: number | null, a: Activity): number {
+  const kph = Math.max(0, (gustsMs ?? sustainedMs ?? 0) * 3.6);
+  return 1 / (1 + (kph / COMFORT_CURVES[a].gustHalf) ** 2);
+}
+
+/** Sun as a mild modifier, always within 0.9..1.0. */
+export function sunSub(cloudPct: number | null | undefined, uv: number | null): number {
+  const sunIndex = cloudPct == null ? SUN.ideal : 1 - clamp(cloudPct, 0, 100) / 100;
+  const bell = Math.exp(-((sunIndex - SUN.ideal) ** 2) / (2 * SUN.width ** 2));
+  const uvOver = Math.max(0, (uv ?? 0) - SUN.uvStart) * sunIndex;
+  const uvF = 1 / (1 + (uvOver / SUN.uvHalf) ** 2);
+  return SUN.floor + (1 - SUN.floor) * bell * uvF;
+}
+
+export function aqSub(aqi: number | null, a: Activity): number {
+  if (aqi == null) return 1;
+  const c = COMFORT_CURVES[a];
+  return 1 / (1 + Math.exp((aqi - c.aqHalf) / c.aqSlope));
+}
+
+/** Probability-weighted effective rain; dry hours under 25% chance stay at 1.0. */
+export function rainSub(mm: number | null, probPct: number | null, a: Activity): number {
+  const burst = smoothstep(clamp((probPct ?? 0) / 100, 0, 1), RAIN.burstLo, RAIN.burstHi);
+  const eff = Math.max(0, mm ?? 0) * (1 + RAIN.burstGain * burst);
+  return Math.exp(-eff / COMFORT_CURVES[a].rainScale) * (1 - RAIN.probCost * burst);
+}
 
 const LABELS: Record<HazardKey, string> = {
   temp: "Temperature",
@@ -286,55 +255,35 @@ function scoreHour(
   activity: Activity,
   ctx: Pick<ComfortContext, "activeWarnings" | "unitSystem">,
 ): HourResult {
-  const mult = MULTIPLIERS[activity];
-
+  const exps = COMFORT_CURVES[activity].exp;
   // NOTE: active warnings deliberately do NOT affect the score - they are
   // surfaced separately in the UI header only.
-  const severity: Record<HazardKey, number> = {
-    temp: tempSeverity(h.apparentTemperature),
-    wind: windSeverity(h.windSpeed, h.windGusts),
-    // Cloud cover slashes UV impact proportionally (50% cover -> half the UV hazard).
-    uv: uvSeverity(h.uvIndex) * (1 - clamp(h.cloudCover ?? 0, 0, 100) / 100),
-    aq: aqSeverity(aqi),
-    rain: rainSeverity(h.precipMm),
+  const sub: Record<HazardKey, number> = {
+    temp: tempSub(h.apparentTemperature, activity),
+    wind: windSub(h.windSpeed, h.windGusts, activity),
+    uv: sunSub(h.cloudCover, h.uvIndex),
+    aq: aqSub(aqi, activity),
+    rain: rainSub(h.precipMm, h.precipProbability, activity),
   };
-
-
   const text = details(h, aqi, ctx.unitSystem ?? "metric");
   const keys: HazardKey[] = ["temp", "wind", "uv", "aq", "rain"];
-
-  const raw = keys.map((k) => {
-    const maxPoints = MAX_POINTS[k] * mult[k];
-    return {
-      key: k,
-      severity: severity[k],
-      maxPoints,
-      points: (severity[k] / 100) * maxPoints,
-      weight: mult[k],
-      detail: text[k],
-    };
-  });
-
-  const totalPoints = raw.reduce((s, f) => s + f.points, 0);
-  const score = clamp(100 - totalPoints, 0, 100);
-
+  const combined = keys.reduce((p, k) => p * sub[k] ** exps[k], 1);
+  const score = clamp(100 * combined, 0, 100);
+  const raw = keys.map((k) => ({ key: k, eff: sub[k] ** exps[k], weight: exps[k], subScore: sub[k] }));
+  const totalPoints = raw.reduce((t, f) => t + (1 - f.eff) * 100, 0);
   const factors: ComfortFactor[] = raw
-    .map((f) => ({
-      key: f.key,
-      label: LABELS[f.key],
-      penalty: Math.round(f.severity),
-      weight: f.weight,
-      points: Math.round(f.points * 10) / 10,
-      maxPoints: Math.round(f.maxPoints),
-      weighted: f.points,
-      share: totalPoints > 0 ? (f.points / totalPoints) * 100 : 0,
-      detail: f.detail,
-    }))
-    .sort((a, b) => b.points - a.points);
-
-  const top = factors.filter((f) => f.points >= Math.max(3, factors[0].points * 0.6));
-  const limiterLabel = factors[0]?.points >= 3 ? top.map((f) => f.label).join(" + ") : "None";
-
+    .map((f) => {
+      const pts = (1 - f.eff) * 100;
+      return {
+        key: f.key, label: LABELS[f.key], subScore: f.subScore,
+        penalty: Math.round((1 - f.subScore) * 100), weight: f.weight,
+        points: Math.round(pts * 10) / 10, maxPoints: 100, weighted: pts,
+        share: totalPoints > 0 ? (pts / totalPoints) * 100 : 0, detail: text[f.key],
+      };
+    })
+    .sort((x, y) => y.weighted - x.weighted);
+  const top = factors.filter((f) => f.weighted >= Math.max(3, factors[0].weighted * 0.6));
+  const limiterLabel = factors[0]?.weighted >= 3 ? top.map((f) => f.label).join(" + ") : "None";
 
   return {
     time: h.time,

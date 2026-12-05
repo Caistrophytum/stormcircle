@@ -1,47 +1,61 @@
 import { describe, expect, it } from "vitest";
-import { computeAllActivities, type HourlyPoint } from "./exerciseComfort";
+import { computeAllActivities, rainSub, sunSub, type HourlyPoint } from "./exerciseComfort";
 
-const calm: HourlyPoint = {
-  time: "2026-12-04T13:00", temperature: 18, apparentTemperature: 18,
-  humidity: 50, precipProbability: 0, precipMm: 0,
-  windSpeed: 0, windGusts: 0, uvIndex: 0, weatherCode: 0,
+const base: HourlyPoint = {
+  time: "2026-12-04T13:00", temperature: 12, apparentTemperature: 12,
+  humidity: 60, precipProbability: 0, precipMm: 0,
+  windSpeed: 3, windGusts: 17 / 3.6, uvIndex: 1, cloudCover: 100, weatherCode: 3,
 };
+const aqi = (v: number) => [{ time: base.time, usAqi: v }];
 
-function scores(hours: HourlyPoint[]) {
-  return computeAllActivities({
-    hourly: hours, airQuality: [], activeWarnings: [],
-    spcRisk: "NONE", fireRisk: "NONE", wrs: 0,
-  });
+function run(h: Partial<HourlyPoint>, air = aqi(20)) {
+  const r = computeAllActivities({ hourly: [{ ...base, ...h }], airQuality: air, activeWarnings: [], spcRisk: "NONE", fireRisk: "NONE", wrs: 0 });
+  return Object.fromEntries(r.map((x) => [x.activity, x.now.score])) as Record<string, number>;
 }
 
-describe("training comfort wind gusts", () => {
-  it("reduces comfort noticeably at 37 km/h gusts, especially for cycling", () => {
-    const result = scores([{ ...calm, windGusts: 37 / 3.6 }]);
-    expect(result.find((r) => r.activity === "walk")?.now.score).toBe(67);
-    expect(result.find((r) => r.activity === "bike")?.now.score).toBe(54);
+describe("smooth exercise comfort", () => {
+  it("acceptance example: 12 °C feels-like, 17 km/h gusts, overcast, clean, dry", () => {
+    const s = run({});
+    expect(s.walk).toBeGreaterThanOrEqual(78); expect(s.walk).toBeLessThanOrEqual(82);
+    expect(s.run).toBeGreaterThanOrEqual(87); expect(s.run).toBeLessThanOrEqual(91);
   });
 
-  it("keeps light gusts comfortable and steadily lowers scores as gusts strengthen", () => {
-    const hours = [0, 10, 20, 30, 40, 60, 80].map((kph) => ({ ...calm, windGusts: kph / 3.6 }));
-    const result = scores(hours);
-    expect(result.find((r) => r.activity === "walk")?.series.map((h) => h.score)).toEqual([100, 100, 90, 78, 63, 19, 0]);
-    expect(result.find((r) => r.activity === "bike")?.series.map((h) => h.score)).toEqual([100, 100, 86, 69, 48, 0, 0]);
+  it("1 mm/h at 80% costs clearly more than at 20%", () => {
+    expect(run({ precipMm: 1, precipProbability: 20 }).walk - run({ precipMm: 1, precipProbability: 80 }).walk).toBeGreaterThan(15);
   });
 
-  it("uses gusts instead of sustained wind for every activity and forecast hour", () => {
-    const results = scores([
-      { ...calm, windSpeed: 110 / 3.6, windGusts: 0 },
-      { ...calm, time: "2026-12-04T14:00", windSpeed: 0, windGusts: 110 / 3.6 },
-    ]);
-    for (const result of results) {
-      expect(result.now.score).toBe(100);
-      expect(result.series[1].score).toBe(0);
+  it("rain score falls smoothly and never rises as probability climbs", () => {
+    let prev = Infinity;
+    for (let p = 0; p <= 100; p++) {
+      const v = rainSub(1, p, "walk");
+      expect(v).toBeLessThanOrEqual(prev);
+      if (prev !== Infinity) expect(prev - v).toBeLessThan(0.03);
+      prev = v;
     }
   });
 
-  it("falls back to sustained wind when gust data is missing, but not when gusts are zero", () => {
-    for (const result of scores([{ ...calm, windSpeed: 110 / 3.6, windGusts: null }])) {
-      expect(result.now.score).toBe(0);
+  it("dry hours under 25% chance keep a rain score of 1", () => {
+    expect(rainSub(0, 24, "walk")).toBe(1);
+  });
+
+  it("sun factor stays within 0.9..1.0", () => {
+    for (const c of [0, 30, 60, 100]) for (const uv of [0, 6, 9, 12]) {
+      const v = sunSub(c, uv);
+      expect(v).toBeGreaterThanOrEqual(0.9); expect(v).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("debug table", () => {
+    const cases: [string, Partial<HourlyPoint>, number][] = [
+      ["12C, 17kmh gusts, overcast, clean, dry", {}, 20],
+      ["hot humid 33C feels, sunny UV 9", { apparentTemperature: 33, cloudCover: 10, uvIndex: 9 }, 30],
+      ["windy cold 2C, 55kmh gusts", { apparentTemperature: 2, windGusts: 55 / 3.6 }, 20],
+      ["poor air AQI 130", {}, 130],
+      ["light shower chance 0.2mm @60%", { precipMm: 0.2, precipProbability: 60 }, 20],
+      ["heavy rain 4mm @90%", { precipMm: 4, precipProbability: 90 }, 20],
+    ];
+    const rows = cases.map(([n, h, a]) => { const s = run(h, aqi(a)); return `${n.padEnd(40)} walk ${s.walk} run ${s.run} bike ${s.bike}`; });
+    console.log(rows.join("\n"));
+    expect(rows).toHaveLength(6);
   });
 });

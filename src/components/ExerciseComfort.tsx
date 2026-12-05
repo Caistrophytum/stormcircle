@@ -73,9 +73,8 @@ function ScoreRow({ r }: { r: ActivityResult }) {
     return r.best.time.slice(11, 16) + "Z";
   })();
 
-  // Every hazard is shown - even at 0 points - so the additive maths is legible.
+  // Every factor is shown, even at 1.00, so the multiplicative maths is legible.
   const factors = r.now.factors;
-  const totalPoints = factors.reduce((s, f) => s + f.points, 0);
 
   return (
     <div style={{ borderTop: "1px solid rgba(255,157,0,0.15)" }}>
@@ -165,12 +164,12 @@ function ScoreRow({ r }: { r: ActivityResult }) {
               marginBottom: 6,
             }}
           >
-            Hazard points deducted: 100 − {totalPoints.toFixed(1)} = {r.now.score}
+            Sub-scores (1.00 = no effect) multiply to {r.now.score}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {factors.map((f, i) => {
               const col = FACTOR_COLORS[i % FACTOR_COLORS.length];
-              const fill = f.maxPoints > 0 ? (f.points / f.maxPoints) * 100 : 0;
+              const fill = (1 - f.subScore) * 100;
               return (
                 <div key={f.key}>
                   <div
@@ -187,11 +186,8 @@ function ScoreRow({ r }: { r: ActivityResult }) {
                       <span style={{ color: "#71717a", textTransform: "none" }}> · {f.detail}</span>
                     </span>
                     <span style={{ color: f.points > 0 ? col : "#52525b", fontWeight: 700 }}>
-                      −{f.points.toFixed(1)}
-                      <span style={{ color: "#71717a", fontWeight: 400 }}>
-                        {" "}
-                        / {f.maxPoints} max (×{f.weight})
-                      </span>
+                      {f.subScore.toFixed(2)}
+                      <span style={{ color: "#71717a", fontWeight: 400 }}> (−{f.points.toFixed(1)} pts)</span>
                     </span>
                   </div>
                   <div
@@ -222,7 +218,7 @@ function ScoreRow({ r }: { r: ActivityResult }) {
             {factors[0] && factors[0].points >= 1 ? (
               <>
                 Biggest drag: <span style={{ color: FACTOR_COLORS[0], fontWeight: 700 }}>{factors[0].label}</span> ...{" "}
-                {factors[0].penalty}/100 severity × {factors[0].maxPoints} pt budget for {meta.label.toLowerCase()}.
+                sub-score {factors[0].subScore.toFixed(2)} for {meta.label.toLowerCase()}.
               </>
             ) : (
               <>No meaningful hazards right now - conditions are clean.</>
@@ -410,10 +406,9 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
           lineHeight: 1.5,
         }}
       >
-        Score = 100 − the sum of hazard points (Ideal ≥ 80, Good ≥ 60, Fair ≥ 40, Poor ≥ 20, Dangerous &lt; 20).
-        Budgets use standardized source values internally: real-feel temperature 100, wind gusts 100, rain 80, US AQI 100, UV 60, each
-        scaled by an activity multiplier. Active alerts raise their hazard's severity floor; life-safety alerts cap the
-        score.
+        Score = 100 × the product of smooth 0-1 sub-scores for feels-like temperature, wind gusts, sun and UV, air
+        quality and rain (Ideal ≥ 80, Good ≥ 60, Fair ≥ 40, Poor ≥ 20, Dangerous &lt; 20). Each activity has its own
+        curves. Rain counts chance of rain as well as amount. Active alerts are shown as notes and do not change the score.
       </div>
     </div>
   );
