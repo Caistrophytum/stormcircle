@@ -59,3 +59,13 @@ describe("smooth exercise comfort", () => {
     expect(rows).toHaveLength(6);
   });
 });
+
+describe("storm-force gust ceiling", () => {
+  it("80 km/h gusts on a mild day make every activity Dangerous (0)", () => {
+    const s = run({ apparentTemperature: 19, windGusts: 80 / 3.6 });
+    for (const v of Object.values(s)) expect(v).toBe(0);
+  });
+  it("65 km/h gusts cap walking at 50", () => {
+    expect(run({ apparentTemperature: 19, windGusts: 65 / 3.6 }).walk).toBeLessThanOrEqual(50);
+  });
+});

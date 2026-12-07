@@ -268,7 +268,11 @@ function scoreHour(
   const text = details(h, aqi, ctx.unitSystem ?? "metric");
   const keys: HazardKey[] = ["temp", "wind", "uv", "aq", "rain"];
   const combined = keys.reduce((p, k) => p * sub[k] ** exps[k], 1);
-  const score = clamp(100 * combined, 0, 100);
+  // Safety ceiling: strong gusts cap the score regardless of the gentle wind exponent,
+  // so storm-force gusts can never read as Good (cap falls 100→0 between 50 and 80 km/h).
+  const gustKph = (h.windGusts ?? h.windSpeed ?? 0) * 3.6;
+  const gustCap = clamp(100 * (80 - gustKph) / 30, 0, 100);
+  const score = clamp(Math.min(100 * combined, gustCap), 0, 100);
   const raw = keys.map((k) => ({ key: k, eff: sub[k] ** exps[k], weight: exps[k], subScore: sub[k] }));
   const totalPoints = raw.reduce((t, f) => t + (1 - f.eff) * 100, 0);
   const factors: ComfortFactor[] = raw
