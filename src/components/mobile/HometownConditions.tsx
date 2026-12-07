@@ -126,9 +126,12 @@ interface Props {
   cityName: string | null;
   weather: HometownWeather;
   signedIn: boolean;
+  /** Hours ahead being shown (0 = live). */
+  offset?: number;
+  children?: React.ReactNode;
 }
 
-export default function HometownConditions({ cityName, weather, signedIn }: Props) {
+export default function HometownConditions({ cityName, weather, signedIn, offset = 0, children }: Props) {
   const unitSystem = useUnitSystem();
 
   /** Small numeric readout: value + unit, or loading/ERR fallbacks. */
@@ -242,7 +245,7 @@ export default function HometownConditions({ cityName, weather, signedIn }: Prop
             marginBottom: "2px",
           }}
         >
-          Current conditions
+          {offset > 0 ? `Forecast conditions · +${offset}h` : "Current conditions"}
         </div>
         <div
           style={{
@@ -263,7 +266,7 @@ export default function HometownConditions({ cityName, weather, signedIn }: Prop
             style={{ width: "6px", height: "6px", borderRadius: "9999px", background: AMBER, flexShrink: 0 }}
           />
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            Now in {cityName ?? "your hometown"}
+            {offset > 0 ? "In" : "Now in"} {cityName ?? "your hometown"}
           </span>
         </div>
       </div>
@@ -361,6 +364,8 @@ export default function HometownConditions({ cityName, weather, signedIn }: Prop
             }),
             pressureTrend ? `${trendArrow} ${pressureTrend}` : null,
           )}
+
+          {children}
 
           {/* Footer: unit system strip */}
           <div

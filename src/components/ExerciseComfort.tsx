@@ -24,6 +24,7 @@ import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useHomeCityFireRisk } from "@/hooks/useHomeCityFireRisk";
 import { useWarningPolygons } from "@/hooks/useWarningPolygons";
 import { warningCoversPoint } from "../../supabase/functions/_shared/geo";
+import WRSForecastSlider from "@/components/WRSForecastSlider";
 import { useExerciseComfortData } from "@/hooks/useExerciseComfortData";
 import { useUnitSystem } from "@/hooks/useUnitSystem";
 import {
@@ -68,7 +69,7 @@ function ScoreRow({ r }: { r: ActivityResult }) {
   const color = TIER_COLOR[r.now.tier];
   const bestColor = TIER_COLOR[r.best.tier];
   const bestTimeLabel = (() => {
-    if (!r.best.time || r.best.time === r.now.time) return "now";
+    if (!r.best.time || r.best.time === r.now.time) return "this hour";
     // "2026-07-01T14:00" → "14:00Z"
     return r.best.time.slice(11, 16) + "Z";
   })();
@@ -300,6 +301,8 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
   const polygons = useWarningPolygons();
   const data = useExerciseComfortData(hometown);
   const unitSystem = useUnitSystem();
+  // 0-24h scrubber: scores the selected hour as "now" and the 6 h after it as "best".
+  const [offset, setOffset] = useState(0);
 
   // Dedupe warnings by event (keeping the highest severity), using the shared
   // exact-point and nearby-coastal-water coverage rule for every alert feed.
@@ -324,9 +327,10 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
   const restrictions = useMemo(() => describeWarningRestrictions(activeWarnings), [activeWarnings]);
 
   const results = useMemo(() => {
-    if (!data.hourly.length) return [] as ActivityResult[];
+    const hourly = data.hourly.slice(offset, offset + 7);
+    if (!hourly.length) return [] as ActivityResult[];
     return computeAllActivities({
-      hourly: data.hourly,
+      hourly,
       airQuality: data.airQuality,
       activeWarnings,
       spcRisk: home.risk,
@@ -334,13 +338,13 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
       wrs,
       unitSystem,
     });
-  }, [data.hourly, data.airQuality, activeWarnings, home.risk, fire.risk, wrs, unitSystem]);
+  }, [offset, data.hourly, data.airQuality, activeWarnings, home.risk, fire.risk, wrs, unitSystem]);
 
   const hasLocation = !!location;
   const loading = data.loading && !data.hourly.length;
   const isMobile = useMobile();
 
-  const subtitle = hasLocation ? `${location} - now + next 6 h` : "Set a hometown to compute local comfort";
+  const subtitle = hasLocation ? offset === 0 ? `${location} - now + next 6 h` : `${location} - +${offset} h + next 6 h` : "Set a hometown to compute local comfort";
 
   const body = (
     <div style={{ fontFamily: "'JetBrains Mono', monospace", color: "#e8e8e8" }}>
@@ -393,6 +397,16 @@ export default function ExerciseComfort({ open, onClose, wrs = 0 }: Props) {
             </div>
           </div>
         </div>
+      )}
+      {hasLocation && data.hourly.length > 0 && (
+        <WRSForecastSlider
+          className="px-3.5 py-2.5"
+          value={offset}
+          onChange={setOffset}
+          time={offset > 0 ? (data.hourly[offset]?.time ?? null) : null}
+          loading={offset > 0 && !data.hourly[offset]}
+          ariaLabel="Exercise comfort forecast hour"
+        />
       )}
       {results.map((r) => (
         <ScoreRow key={r.activity} r={r} />

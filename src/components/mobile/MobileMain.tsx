@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useHomeCityRisk, type SPCRiskLevel } from "@/hooks/useHomeCityRisk";
 import { useHomeCityFireRisk, type FireRiskLevel } from "@/hooks/useHomeCityFireRisk";
 import { useHometownWeather } from "@/hooks/useHometownWeather";
+import { useHometownForecastHours } from "@/hooks/useHometownForecastHours";
 import { useHometownCoords } from "@/hooks/useHometownCoords";
 import { useWarningCoords } from "@/hooks/useWarningCoords";
 import { useRadar } from "@/hooks/useRadar";
@@ -307,7 +308,12 @@ export default function MobileMain() {
   const homeFireRisk = useHomeCityFireRisk(profile?.location ?? null);
   const hometown = useHometownCoords();
   const warningCoords = useWarningCoords();
-  const hometownWeather = useHometownWeather(hometown);
+  const liveHometownWeather = useHometownWeather(hometown);
+  const [condOffset, setCondOffset] = useState(0);
+  const condForecast = useHometownForecastHours(hometown, condOffset > 0);
+  const condHour = condOffset > 0 ? condForecast.hours[condOffset] : undefined;
+  const hometownWeather =
+    condOffset > 0 ? (condHour?.weather ?? { ...liveHometownWeather, loading: true }) : liveHometownWeather;
   const radar = useRadar();
   const { time: localTime, timezone: localTz } = useLocalClock(
     radar.selectedCity?.lat ?? null,
@@ -508,7 +514,17 @@ export default function MobileMain() {
         cityName={profile?.location ?? null}
         weather={hometownWeather}
         signedIn={!!user}
-      />
+        offset={condOffset}
+      >
+        <WRSForecastSlider
+          className="mt-2"
+          value={condOffset}
+          onChange={setCondOffset}
+          time={condHour?.time ?? null}
+          loading={condOffset > 0 && condForecast.loading}
+          ariaLabel="Conditions forecast hour"
+        />
+      </HometownConditions>
 
       {/* 1b. Unified mobile WRS panel */}
       <MobileWRSPanel

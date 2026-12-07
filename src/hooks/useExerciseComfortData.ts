@@ -82,7 +82,7 @@ export function useExerciseComfortData(
         };
 
         const hourly: HourlyPoint[] = [];
-        for (let i = 0; i < 7 && startIdx + i < times.length; i++) {
+        for (let i = 0; i < 31 && startIdx + i < times.length; i++) {
           const j = startIdx + i;
           hourly.push({
             time: times[j],

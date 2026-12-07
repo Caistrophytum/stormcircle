@@ -8,6 +8,7 @@ interface Props {
   timezone?: string | null;
   loading?: boolean;
   className?: string;
+  ariaLabel?: string;
 }
 
 function fmtLocal(iso: string, tz?: string | null) {
@@ -24,7 +25,7 @@ function fmtLocal(iso: string, tz?: string | null) {
 }
 
 /** 0 to +24h scrubber for the simulated WRS. */
-export default function WRSForecastSlider({ value, onChange, time, timezone, loading, className }: Props) {
+export default function WRSForecastSlider({ value, onChange, time, timezone, loading, className, ariaLabel = "WRS forecast hour" }: Props) {
   const label =
     value === 0
       ? "Now · live"
@@ -58,7 +59,7 @@ export default function WRSForecastSlider({ value, onChange, time, timezone, loa
         step={1}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        aria-label="WRS forecast hour"
+        aria-label={ariaLabel}
         className="h-1.5 w-full cursor-pointer accent-primary"
       />
     </div>
